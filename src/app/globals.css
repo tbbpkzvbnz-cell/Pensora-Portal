@@ -25,3 +25,39 @@ html, body {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
 }
+
+/* Checkboxes: always white with a violet frame and tick (also on phones in dark mode). */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  flex: none;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  border: 2px solid var(--color-brand-600);
+  border-radius: 0.3rem;
+  background: #fff;
+  color-scheme: light;
+  cursor: pointer;
+}
+input[type="checkbox"]::before {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  transform: scale(0);
+  transition: transform 0.1s ease-in-out;
+  background: var(--color-brand-600);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+input[type="checkbox"]:checked::before {
+  transform: scale(1);
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"]::before { transition: none; }
+}

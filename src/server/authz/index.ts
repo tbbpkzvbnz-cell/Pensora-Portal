@@ -111,6 +111,12 @@ export function seesTransmissionDate(actor: Actor) {
 export function seesFinalOutcome(actor: Actor) {
   return actor.role !== "pensora_backoffice";
 }
+/** Document types containing identity data (ID copies, signature, signed form with both). */
+export const IDENTITY_DOC_TYPES: string[] = ["id_front", "id_back", "signature", "vollmacht_pdf"];
+/** Whether the actor may open/download a document of this type (scope is checked separately). */
+export function canViewDocument(actor: Actor, type: string) {
+  return !IDENTITY_DOC_TYPES.includes(type) || can(actor, "documents.view_identity");
+}
 export const FINAL_OUTCOMES = ["konto_eroeffnet", "kontoeroeffnung_nicht_moeglich"];
 
 /** Activity-log actions that reveal the transmission time (hidden from brokers and advisors). */

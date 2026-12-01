@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can, NotFoundError, seesTransmissionDate } from "@/server/authz";
+import { can, canViewDocument, NotFoundError, seesTransmissionDate } from "@/server/authz";
 import { applicationDocuments, applicationHistory, getApplication, listCaptureLinks } from "@/server/services/applications";
 import { listResponses } from "@/server/services/review";
 import { smsState } from "@/server/integrations/sms";
@@ -33,6 +33,9 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
   const activeLinks = links.filter((l) => l.status === "active" && l.expiresAt > new Date());
   const lastNote = history.find((h) => h.h.kind === "review" && h.h.note && (h.h.newStatus === "unterlagen_unvollstaendig" || h.h.newStatus === "rueckfrage_erforderlich"));
   const current = docs.filter((d) => !d.supersededAt);
+  // Signed form contains ID copies and signature: only for roles with identity permission; others see the preview without signature.
+  const signedPdf = app.pdfDocumentId && can(actor, "documents.view_identity") ? app.pdfDocumentId : null;
+  const pdfSrc = signedPdf ? `/api/dokumente/${signedPdf}` : `/api/antraege/${id}/vorschau`;
   return (
     <>
       <PageHeader
@@ -42,7 +45,7 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
         actions={
           <>
             {can(actor, "review.access") && app.phase === "eingereicht" && <ButtonLink variant="secondary" href={`/pruefung/${id}`}>In Prüfung öffnen</ButtonLink>}
-            {app.pdfDocumentId && <a className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700" href={`/api/dokumente/${app.pdfDocumentId}?download=1`}>Vollständiges PDF herunterladen</a>}
+            {signedPdf && <a className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700" href={`/api/dokumente/${signedPdf}?download=1`}>Vollständiges PDF herunterladen</a>}
           </>
         }
       />
@@ -51,9 +54,9 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
       )}
       <div className="grid gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">
-          <Card title={draft ? "Vorschau Vollmachtformular" : "Vollmacht"} actions={<a className="text-sm text-brand-700 hover:underline" href={app.pdfDocumentId ? `/api/dokumente/${app.pdfDocumentId}` : `/api/antraege/${id}/vorschau`} target="_blank" rel="noopener">In neuem Tab öffnen</a>}>
+          <Card title={draft ? "Vorschau Vollmachtformular" : "Vollmacht"} actions={<a className="text-sm text-brand-700 hover:underline" href={pdfSrc} target="_blank" rel="noopener">In neuem Tab öffnen</a>}>
             {draft && <p className="mb-3 text-sm text-muted">Die Daten werden aus den Stammdaten übernommen; Antragsdatum und Wohnort werden automatisch eingetragen. Unterschrift und ID-Kopie werden nach der Erfassung durch den Kunden ergänzt.</p>}
-            <iframe title="Vollmacht" src={app.pdfDocumentId ? `/api/dokumente/${app.pdfDocumentId}` : `/api/antraege/${id}/vorschau`} className="h-[720px] w-full rounded-lg border border-line" />
+            <iframe title="Vollmacht" src={pdfSrc} className="h-[720px] w-full rounded-lg border border-line" />
           </Card>
         </div>
         <div className="space-y-6 xl:col-span-2">
@@ -113,7 +116,7 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
                   <span className={d.supersededAt ? "text-muted line-through" : ""}>{DOCUMENT_TYPE_LABELS[d.type]}{d.receivedOn ? ` · Eingang ${formatDate(d.receivedOn)}` : ""}</span>
                   <span className="flex items-center gap-3">
                     {d.supersededAt && <Badge>Ersetzt</Badge>}
-                    <a href={`/api/dokumente/${d.id}`} target="_blank" rel="noopener" className="text-brand-700 hover:underline">Öffnen</a>
+                    {canViewDocument(actor, d.type) ? <a href={`/api/dokumente/${d.id}`} target="_blank" rel="noopener" className="text-brand-700 hover:underline">Öffnen</a> : <span className="text-xs text-muted" title="Ausweis und Unterschrift sind nur für Pensora einsehbar.">Vorhanden · nur Pensora</span>}
                   </span>
                 </li>
               ))}

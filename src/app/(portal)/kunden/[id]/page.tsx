@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can, NotFoundError, seesTransmissionDate } from "@/server/authz";
+import { can, canViewDocument, NotFoundError, seesTransmissionDate } from "@/server/authz";
 import { getCustomer } from "@/server/services/customers";
 import { listCustomerDocuments } from "@/server/services/documents";
 import { findOpenApplication, listCustomerApplications } from "@/server/services/applications";
@@ -39,7 +39,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
     can(actor, "portfolio.view") ? getPortfolioSummary(actor, id) : Promise.resolve(null),
   ]);
   // Pensora GL can download the complete, signed authority form (incl. ID copies) of the latest submitted application.
-  const pdfApp = actor.role === "pensora_gl" ? apps.find((a) => a.pdfDocumentId) : undefined;
+  const pdfApp = actor.role === "pensora_gl" && can(actor, "documents.view_identity") ? apps.find((a) => a.pdfDocumentId) : undefined;
   const canEdit = can(actor, "customers.edit") && (!SUBMITTED_INTAKE.includes(c.intakeStatus) || can(actor, "customers.edit_after_submission"));
   const tabs = [
     { key: "uebersicht", href: `/kunden/${id}`, label: "Übersicht" },
@@ -166,9 +166,15 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                   <Td>{d.viaLink ? "Kunde (Link)" : d.uploadedByFirst ? `${d.uploadedByFirst} ${d.uploadedByName}` : "System"}</Td>
                   <Td>{d.supersededAt ? <Badge>Ersetzt</Badge> : <Badge tone="green">Aktuell</Badge>}</Td>
                   <Td className="whitespace-nowrap text-right">
-                    <a className="text-brand-700 hover:underline" href={`/api/dokumente/${d.id}`} target="_blank" rel="noopener">Öffnen</a>
-                    <span className="mx-2 text-line">|</span>
-                    <a className="text-brand-700 hover:underline" href={`/api/dokumente/${d.id}?download=1`}>Download</a>
+                    {canViewDocument(actor, d.type) ? (
+                      <>
+                        <a className="text-brand-700 hover:underline" href={`/api/dokumente/${d.id}`} target="_blank" rel="noopener">Öffnen</a>
+                        <span className="mx-2 text-line">|</span>
+                        <a className="text-brand-700 hover:underline" href={`/api/dokumente/${d.id}?download=1`}>Download</a>
+                      </>
+                    ) : (
+                      <span className="text-xs text-muted" title="Ausweis und Unterschrift sind nur für Pensora einsehbar.">Vorhanden · nur Pensora</span>
+                    )}
                   </Td>
                 </tr>
               ))}

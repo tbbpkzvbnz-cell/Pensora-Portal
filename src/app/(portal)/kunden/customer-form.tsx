@@ -21,6 +21,7 @@ export function CustomerForm({
 }) {
   const [ahv, setAhv] = useState(customer ? formatAhv(customer.ahvNumber) : "756.");
   const ahvOk = isValidAhv(ahv);
+  const ahvComplete = ahv.replace(/\D/g, "").length === 13;
   return (
     <ActionForm action={action} className="space-y-6">
       {(s) => {
@@ -35,7 +36,12 @@ export function CustomerForm({
                 <Field label="Vorname" required error={fe.firstName}><Input name="firstName" defaultValue={v("firstName")} required autoComplete="off" /></Field>
                 <Field label="Nachname" required error={fe.lastName}><Input name="lastName" defaultValue={v("lastName")} required autoComplete="off" /></Field>
                 <Field label="Geburtsdatum" required error={fe.birthDate}><Input name="birthDate" type="date" defaultValue={v("birthDate")} required /></Field>
-                <Field label="AHV-Nummer" required error={fe.ahvNumber} hint={ahv.replace(/\D/g, "").length === 13 ? (ahvOk ? "✓ Formal gültig" : "Prüfziffer ungültig") : "Format 756.XXXX.XXXX.XX"}>
+                <Field
+                  label="AHV-Nummer"
+                  required
+                  error={fe.ahvNumber ?? (ahvComplete && !ahvOk ? "Ungültige AHV-Nummer: Die Prüfziffer stimmt nicht. Bitte Nummer kontrollieren." : undefined)}
+                  hint={ahvComplete ? (ahvOk ? "✓ Gültige AHV-Nummer (Prüfziffer korrekt)" : undefined) : "Format 756.XXXX.XXXX.XX – wird beim Tippen geprüft"}
+                >
                   <Input
                     name="ahvNumber"
                     value={ahv}

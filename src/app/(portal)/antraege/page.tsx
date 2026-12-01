@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can, seesTransmissionDate } from "@/server/authz";
+import { can, FINAL_OUTCOMES, seesFinalOutcome, seesTransmissionDate } from "@/server/authz";
 import { listApplications } from "@/server/services/applications";
 import { listBrokers } from "@/server/services/brokers";
 import { listAdvisorOptions } from "@/server/services/users";
 import { EmptyRow, Input, PageHeader, Select, Table, Tabs, Td, Th, btn } from "@/components/ui";
 import { Pagination, SortTh, sp1, withParams } from "@/components/table-nav";
 import { ApplicationStatus } from "@/components/status-badges";
-import { OUTCOME_STATUS_LABELS } from "@/lib/labels";
+import { OUTCOME_STATUS_LABELS, REVIEW_STATUS_LABELS } from "@/lib/labels";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 
@@ -67,9 +67,21 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
             {advisors.map((a) => <option key={a.id} value={a.id}>{actor.role === "broker_gl" ? a.name : `${a.name} (${a.firmName})`}</option>)}
           </Select>
         )}
-        <Select name="status" defaultValue={f.outcome}>
+        <Select name="status" defaultValue={f.outcome} aria-label="Status">
           <option value="">Alle Status</option>
-          {Object.entries(OUTCOME_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          {isGl ? (
+            <>
+              <option value="entwurf">In Erfassung (Kunde)</option>
+              <optgroup label="Bearbeitung bei Pensora">
+                {Object.entries(REVIEW_STATUS_LABELS).filter(([k]) => k !== "uebermittelt").map(([k, v]) => <option key={k} value={`r:${k}`}>{v}</option>)}
+              </optgroup>
+              <optgroup label="Nach Übermittlung an Zentralstelle">
+                {Object.entries(OUTCOME_STATUS_LABELS).filter(([k]) => seesFinalOutcome(actor) || !FINAL_OUTCOMES.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </optgroup>
+            </>
+          ) : (
+            Object.entries(OUTCOME_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)
+          )}
         </Select>
         {isGl && (
           <>

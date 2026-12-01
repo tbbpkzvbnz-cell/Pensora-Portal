@@ -13,7 +13,7 @@ import {
   users,
   type FormSnapshot,
 } from "../db/schema";
-import { applicationScope, assertCan, AuthzError, FINAL_OUTCOMES, NotFoundError, seesFinalOutcome, seesTransmissionDate, type Actor } from "../authz";
+import { applicationScope, assertCan, AuthzError, can, FINAL_OUTCOMES, NotFoundError, seesFinalOutcome, seesTransmissionDate, type Actor } from "../authz";
 import { logActivity, notify } from "../audit";
 import { randomToken, sha256 } from "../lib/crypto";
 import { sendSms } from "../integrations/sms";
@@ -25,7 +25,7 @@ import { ValidationError } from "./users";
 import { getSetting } from "./settings";
 import { env } from "../env";
 import { todayZurich } from "@/lib/format";
-import type { OutcomeStatus, ReviewStatus } from "@/lib/labels";
+import { OUTCOME_STATUS_LABELS, REVIEW_STATUS_LABELS, type OutcomeStatus, type ReviewStatus } from "@/lib/labels";
 
 const OPEN_OUTCOMES: OutcomeStatus[] = ["warten_auf_antwort", "rueckmeldung_erhalten"];
 
@@ -83,6 +83,7 @@ export type ApplicationListFilter = {
   advisorId?: string;
   outcome?: string;
   review?: string;
+  phase?: "entwurf";
   view?: "eingereicht" | "alle" | "pruefung" | "uebermittelt";
   from?: string;
   to?: string;
@@ -103,7 +104,15 @@ const SORT: Record<string, SQL | AnyPgColumn> = {
 export async function listApplications(actor: Actor, f: ApplicationListFilter) {
   assertCan(actor, "applications.view");
   if ((f.view === "pruefung" || f.view === "uebermittelt") && !actor.permissions.has("review.access")) throw new AuthzError();
+  // Combined status filter: "entwurf" (in Erfassung), "r:<Prüfstatus>" or an outcome key.
+  if (f.outcome === "entwurf") f = { ...f, outcome: undefined, phase: "entwurf", view: "alle" };
+  else if (f.outcome?.startsWith("r:")) f = { ...f, outcome: undefined, review: f.outcome.slice(2) };
+  if (f.review && !(f.review in REVIEW_STATUS_LABELS)) f = { ...f, review: undefined };
+  if (f.review === "uebermittelt" && !seesTransmissionDate(actor)) f = { ...f, review: undefined };
+  if (f.outcome && !(f.outcome in OUTCOME_STATUS_LABELS)) f = { ...f, outcome: undefined };
   const conds: SQL[] = [applicationScope(actor)];
+  if (f.phase) conds.push(eq(applications.phase, f.phase));
+  else if (f.review) conds.push(eq(applications.phase, "eingereicht"));
   if (f.view === "eingereicht") conds.push(eq(applications.phase, "eingereicht"));
   if (f.view === "pruefung") conds.push(eq(applications.phase, "eingereicht"), ne(applications.reviewStatus, "uebermittelt"));
   if (f.view === "uebermittelt") conds.push(eq(applications.reviewStatus, "uebermittelt"));
@@ -470,7 +479,8 @@ export async function generateApplicationPdf(applicationId: string, tx: Tx | typ
 export async function previewApplicationPdf(actor: Actor, applicationId: string) {
   const app = await getApplication(actor, applicationId);
   const form = app.phase === "entwurf" ? await syncDraftSnapshot(applicationId) : app.formData;
-  const sig = await currentDoc(applicationId, app.customerId, "signature");
+  // Without identity permission the preview never contains the signature.
+  const sig = can(actor, "documents.view_identity") ? await currentDoc(applicationId, app.customerId, "signature") : null;
   return renderVollmacht({
     form: form!,
     applicationDate: app.phase === "entwurf" ? todayZurich() : app.applicationDate,

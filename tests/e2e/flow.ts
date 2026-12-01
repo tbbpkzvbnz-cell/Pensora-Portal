@@ -142,7 +142,11 @@ async function main() {
 
   await adv.goto(appUrl);
   check(await adv.isVisible("text=Neu eingegangen"), "Antrag automatisch an Pensora übergeben");
-  check(await adv.isVisible("text=Vollständiges PDF herunterladen"), "Vollständiges PDF erstellt");
+  check(!(await adv.isVisible("text=Vollständiges PDF herunterladen")), "Berater: unterschriebenes PDF (mit Ausweis/Unterschrift) nicht herunterladbar");
+  const advPreview = await adv.request.get(`${BASE}/api/antraege/${appId}/vorschau`);
+  check(advPreview.ok(), "Berater: Vorschau ohne Unterschrift weiterhin verfügbar");
+  await adv.goto(`${customerUrl}?tab=dokumente`);
+  check((await adv.locator("text=Vorhanden · nur Pensora").count()) >= 3 && !(await adv.isVisible('td a:has-text("Öffnen")')), "Berater: Ausweis und Unterschrift in Dokumente gesperrt");
 
   // 4) Access control: another broker's advisor cannot see this customer
   const other = await login(browser, "berta@beta.example.ch", "+41790000009");
@@ -249,6 +253,18 @@ async function main() {
     const pdfHref = await gl.getAttribute('a:has-text("Vollmacht inkl. ID und Unterschrift")', "href");
     const pdfRes = await gl.request.get(BASE + pdfHref);
     check(pdfRes.status() === 200 && (await pdfRes.body()).subarray(0, 4).toString() === "%PDF", "GL: Download liefert das PDF");
+    await gl.goto(`${BASE}/kunden/${customerId}?tab=dokumente`);
+    const docHrefs = await gl.$$eval('td a:has-text("Öffnen")', (as) => as.map((a) => a.getAttribute("href")!));
+    check(docHrefs.length >= 3, "GL: Ausweis und Unterschrift einsehbar");
+    const advCodes = await Promise.all(docHrefs.map(async (h) => (await adv.request.get(BASE + h)).status()));
+    check(advCodes.every((c) => c === 404), "Berater: Ausweis/Unterschrift per API-URL → 404");
+    const bglCodes = await Promise.all(docHrefs.map(async (h) => (await bgl.request.get(BASE + h)).status()));
+    check(bglCodes.every((c) => c === 404), "Broker GL: Ausweis/Unterschrift per API-URL → 404");
+    await gl.goto(`${BASE}/antraege?status=konto_eroeffnet`);
+    const inOutcome = await gl.isVisible(`a[href="/antraege/${appId}"]`);
+    await gl.goto(`${BASE}/antraege?status=r:neu_eingegangen`);
+    const inReview = await gl.isVisible(`a[href="/antraege/${appId}"]`);
+    check(inOutcome && !inReview, "GL: Anträge nach Status filtern");
   }
   // new broker firm directly in the user form
   await gl.goto(`${BASE}/mitarbeiter/neu`);

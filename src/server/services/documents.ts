@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db, type Tx } from "../db";
 import { applications, documents, users } from "../db/schema";
-import { assertCan, AuthzError, can, NotFoundError, type Actor } from "../authz";
+import { assertCan, AuthzError, can, canViewDocument, NotFoundError, type Actor } from "../authz";
 import { readDecrypted, storeEncrypted } from "../integrations/storage";
 import { sha256 } from "../lib/crypto";
 import { logActivity } from "../audit";
@@ -109,6 +109,8 @@ export async function readDocument(actor: Actor, documentId: string) {
   const [doc] = await db.select().from(documents).where(and(eq(documents.id, documentId), isNull(documents.deletedAt)));
   if (!doc) throw new NotFoundError();
   await assertCustomerAccess(actor, doc.customerId);
+  // Identity documents (ID copies, signature, signed form containing both) only for Pensora GL/Backoffice by default.
+  if (!canViewDocument(actor, doc.type)) throw new NotFoundError();
   // Backoffice only for documents of submitted applications or response documents.
   if (actor.role === "pensora_backoffice" && doc.applicationId) {
     const [a] = await db.select({ phase: applications.phase }).from(applications).where(eq(applications.id, doc.applicationId));
