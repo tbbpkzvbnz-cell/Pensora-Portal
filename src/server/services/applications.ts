@@ -13,7 +13,7 @@ import {
   users,
   type FormSnapshot,
 } from "../db/schema";
-import { applicationScope, assertCan, AuthzError, NotFoundError, type Actor } from "../authz";
+import { applicationScope, assertCan, AuthzError, FINAL_OUTCOMES, NotFoundError, seesFinalOutcome, seesTransmissionDate, type Actor } from "../authz";
 import { logActivity, notify } from "../audit";
 import { randomToken, sha256 } from "../lib/crypto";
 import { sendSms } from "../integrations/sms";
@@ -35,7 +35,7 @@ const OPEN_OUTCOMES: OutcomeStatus[] = ["warten_auf_antwort", "rueckmeldung_erha
 
 const advisorName = sql<string>`(select u.first_name || ' ' || u.last_name from ${users} u where u.id = ${applications.advisorId})`;
 
-const appColumns = {
+const appColumnsFull = {
   id: applications.id,
   customerId: applications.customerId,
   phase: applications.phase,
@@ -57,6 +57,25 @@ const appColumns = {
   brokerName: brokerFirms.name,
   docsComplete: sql<boolean>`(select count(distinct d.type) = 3 from ${documents} d where d.application_id = ${applications.id} and d.type in ('id_front','id_back','signature') and d.deleted_at is null and d.superseded_at is null)`,
 };
+
+/** Columns per actor: the transmission timestamp is withheld at query level for brokers and advisors. */
+function appColumns(actor: Actor) {
+  return {
+    ...appColumnsFull,
+    transmittedAt: seesTransmissionDate(actor)
+      ? sql<Date | null>`${applications.transmittedAt}`.mapWith(applications.transmittedAt)
+      : sql<Date | null>`null::timestamptz`.mapWith(applications.transmittedAt),
+    outcomeStatus: seesFinalOutcome(actor)
+      ? sql<OutcomeStatus | null>`${applications.outcomeStatus}`
+      : sql<OutcomeStatus | null>`case when ${applications.outcomeStatus} in ('konto_eroeffnet','kontoeroeffnung_nicht_moeglich') then 'rueckmeldung_erhalten' else ${applications.outcomeStatus}::text end`,
+  };
+}
+
+/** Status entries that would reveal the transmission time are hidden from brokers and advisors. */
+export const HIDDEN_FOR_BROKERS: { kind: "review" | "outcome"; status: string }[] = [
+  { kind: "review", status: "uebermittelt" },
+  { kind: "outcome", status: "warten_auf_antwort" },
+];
 
 export type ApplicationListFilter = {
   q?: string;
@@ -95,8 +114,14 @@ export async function listApplications(actor: Actor, f: ApplicationListFilter) {
   if (f.brokerFirmId === "pensora") conds.push(isNull(applications.brokerFirmId));
   else if (f.brokerFirmId) conds.push(eq(applications.brokerFirmId, f.brokerFirmId));
   if (f.advisorId) conds.push(eq(applications.advisorId, f.advisorId));
-  if (f.outcome) conds.push(eq(applications.outcomeStatus, f.outcome as OutcomeStatus));
+  if (f.outcome) {
+    if (!seesFinalOutcome(actor) && f.outcome === "rueckmeldung_erhalten") conds.push(inArray(applications.outcomeStatus, ["rueckmeldung_erhalten", ...(FINAL_OUTCOMES as OutcomeStatus[])]));
+    else if (seesFinalOutcome(actor) || !FINAL_OUTCOMES.includes(f.outcome)) conds.push(eq(applications.outcomeStatus, f.outcome as OutcomeStatus));
+  }
   if (f.review) conds.push(eq(applications.reviewStatus, f.review as ReviewStatus));
+  if (!seesTransmissionDate(actor) && (f.dateField === "transmitted" || f.sort === "uebermittelt" || f.view === "uebermittelt")) {
+    f = { ...f, dateField: "submitted", sort: f.sort === "uebermittelt" ? undefined : f.sort, view: f.view === "uebermittelt" ? "eingereicht" : f.view };
+  }
   const dateCol = f.dateField === "transmitted" ? applications.transmittedAt : applications.submittedToPensoraAt;
   if (f.from && /^\d{4}-\d{2}-\d{2}$/.test(f.from)) conds.push(sql`${dateCol} >= (${f.from}::date at time zone 'Europe/Zurich')`);
   if (f.to && /^\d{4}-\d{2}-\d{2}$/.test(f.to)) conds.push(sql`${dateCol} < ((${f.to}::date + 1) at time zone 'Europe/Zurich')`);
@@ -108,7 +133,7 @@ export async function listApplications(actor: Actor, f: ApplicationListFilter) {
   const where = and(...conds);
   const [rows, [{ total }]] = await Promise.all([
     db
-      .select(appColumns)
+      .select(appColumns(actor))
       .from(applications)
       .innerJoin(customers, eq(customers.id, applications.customerId))
       .leftJoin(brokerFirms, eq(brokerFirms.id, applications.brokerFirmId))
@@ -125,7 +150,7 @@ export async function getApplication(actor: Actor, id: string) {
   assertCan(actor, "applications.view");
   if (!z.string().uuid().safeParse(id).success) throw new NotFoundError();
   const [row] = await db
-    .select({ ...appColumns, formData: applications.formData, city: customers.city })
+    .select({ ...appColumns(actor), formData: applications.formData, city: customers.city })
     .from(applications)
     .innerJoin(customers, eq(customers.id, applications.customerId))
     .leftJoin(brokerFirms, eq(brokerFirms.id, applications.brokerFirmId))
@@ -137,7 +162,7 @@ export async function getApplication(actor: Actor, id: string) {
 export async function listCustomerApplications(actor: Actor, customerId: string) {
   await assertCustomerAccess(actor, customerId);
   return db
-    .select(appColumns)
+    .select(appColumns(actor))
     .from(applications)
     .innerJoin(customers, eq(customers.id, applications.customerId))
     .leftJoin(brokerFirms, eq(brokerFirms.id, applications.brokerFirmId))
@@ -145,12 +170,22 @@ export async function listCustomerApplications(actor: Actor, customerId: string)
     .orderBy(desc(applications.createdAt));
 }
 
+/** History entries a role must not see (transmission time for brokers/advisors, final outcomes for the back office). */
+export function hiddenHistory(actor: Actor): SQL | undefined {
+  const hidden = [
+    ...(seesTransmissionDate(actor) ? [] : HIDDEN_FOR_BROKERS),
+    ...(seesFinalOutcome(actor) ? [] : FINAL_OUTCOMES.map((status) => ({ kind: "outcome" as const, status }))),
+  ];
+  if (!hidden.length) return undefined;
+  return sql`not (${or(...hidden.map((h) => and(eq(applicationStatusHistory.kind, h.kind), eq(applicationStatusHistory.newStatus, h.status))))})`;
+}
+
 export async function applicationHistory(actor: Actor, applicationId: string) {
   await getApplication(actor, applicationId);
   return db
     .select({ h: applicationStatusHistory, by: sql<string | null>`(select u.first_name || ' ' || u.last_name from ${users} u where u.id = ${applicationStatusHistory.changedBy})` })
     .from(applicationStatusHistory)
-    .where(eq(applicationStatusHistory.applicationId, applicationId))
+    .where(and(eq(applicationStatusHistory.applicationId, applicationId), hiddenHistory(actor)))
     .orderBy(desc(applicationStatusHistory.changedAt));
 }
 

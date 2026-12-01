@@ -93,7 +93,7 @@ export default async function PortfolioDetailPage({ params, searchParams }: Page
             {edit && (
               <Td className="w-72">
                 <div className="flex flex-wrap justify-end gap-2">
-                  <TransactionToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} orders={orderOpts} edit={t} />
+                  <TransactionToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} orders={orderOpts} edit={t} all={allFoundations} />
                   <ConfirmAction action={deleteTransactionAction} fields={{ customerId, txId: t.id }} label="Stornieren" title="Transaktion stornieren?" message="Die Transaktion wird nicht mehr mitgerechnet, bleibt aber im Protokoll nachvollziehbar." confirmLabel="Stornieren" danger>
                     <Input name="reason" placeholder="Begründung (Pflicht)" required />
                   </ConfirmAction>
@@ -144,12 +144,12 @@ export default async function PortfolioDetailPage({ params, searchParams }: Page
                 <div className="flex flex-wrap gap-2">
                   <FoundationToggle label="Stiftung hinzufügen" customerId={customerId} all={allFoundations} />
                   {foundationOpts.length > 0 && <OrderToggle label="Neuer Überweisungsauftrag" customerId={customerId} foundations={foundationOpts} />}
-                  {foundationOpts.length > 0 && <TransactionToggle label="Neuer Geldeingang" variant="primary" customerId={customerId} foundations={foundationOpts} orders={orderOpts} />}
+                  <TransactionToggle label="Neuer Geldeingang" variant="primary" customerId={customerId} foundations={foundationOpts} orders={orderOpts} all={allFoundations} />
                 </div>
               )
             }
           >
-            {data.foundations.length === 0 && <p className="text-sm text-muted">Noch keine Stiftung hinterlegt.{edit && " Bitte zuerst eine Stiftung hinzufügen, danach können Aufträge und Geldeingänge erfasst werden."}</p>}
+            {data.foundations.length === 0 && <p className="text-sm text-muted">Noch keine Stiftung hinterlegt.{edit && " Beim Erfassen eines Geldeingangs können Sie die Stiftung direkt eintragen."}</p>}
             <div className="-mx-5 -mb-5 divide-y divide-line">
               {data.foundations.map((f) => {
                 const rows = entriesFor(f.pf.foundationId);

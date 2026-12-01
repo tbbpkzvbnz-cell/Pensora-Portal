@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } 
 import { z } from "zod";
 import { db, type Tx } from "../db";
 import { applications, brokerFirms, captureLinks, customers, documents, responseDocuments, users } from "../db/schema";
-import { ADVISOR_ROLES, assertCan, AuthzError, can, customerScope, NotFoundError, type Actor } from "../authz";
+import { ADVISOR_ROLES, assertCan, AuthzError, can, customerScope, NotFoundError, seesFinalOutcome, type Actor } from "../authz";
 import { diff, logActivity } from "../audit";
 import { ValidationError, zodFieldErrors } from "./users";
 import { isValidAhv, normalizeAhv } from "@/lib/ahv";
@@ -123,7 +123,9 @@ export async function listCustomers(actor: Actor, f: CustomerFilter = {}) {
         advisorName: advisor.name,
         brokerName: brokerFirms.name,
         reviewStatus: sql<string | null>`(select a.review_status from ${applications} a where a.id = ${latestApp})`,
-        outcomeStatus: sql<string | null>`(select a.outcome_status from ${applications} a where a.id = ${latestApp})`,
+        outcomeStatus: seesFinalOutcome(actor)
+          ? sql<string | null>`(select a.outcome_status from ${applications} a where a.id = ${latestApp})`
+          : sql<string | null>`(select case when a.outcome_status in ('konto_eroeffnet','kontoeroeffnung_nicht_moeglich') then 'rueckmeldung_erhalten' else a.outcome_status::text end from ${applications} a where a.id = ${latestApp})`,
         ...docFlags(),
       })
       .from(customers)

@@ -181,6 +181,20 @@ async function main() {
     await bo.click('button:has-text("E-Mail senden")');
     await bo.waitForSelector("text=Versandprotokoll", { timeout: 20000 });
     check(await bo.isVisible("text=Versendet") && (await bo.isVisible("text=Warten auf Antwort")), "Übermittlung an Zentralstelle versendet, protokolliert, Status „Warten auf Antwort“");
+    check(await bo.isVisible("text=Ausgang an Zentralstelle"), "Backoffice sieht Ausgangsdatum und Uhrzeit");
+    // advisor must not see when Pensora transmitted
+    await adv.goto(appUrl);
+    check(!(await adv.isVisible("text=Übermittlung an Zentralstelle")), "Berater sieht kein Übermittlungsdatum im Antrag");
+    await adv.goto(`${BASE}/antraege`);
+    check(!(await adv.isVisible('th:has-text("An Zentralstelle")')), "Berater sieht keine Spalte „An Zentralstelle“");
+    await bgl.goto(customerUrl);
+    check(!(await bgl.isVisible('th:has-text("An Zentralstelle")')) && !(await bgl.isVisible("text=An Zentralstelle übermittelt")), "Broker GL sieht kein Übermittlungsdatum");
+    // back office: response received
+    await bo.goto(appUrl.replace("/antraege/", "/pruefung/"));
+    await confirmDialog(bo, "Rückmeldung erhalten", "Status setzen");
+    await bo.waitForTimeout(800);
+    await bo.reload();
+    check(await bo.isVisible('span:has-text("Rückmeldung erhalten")'), "Backoffice setzt „Rückmeldung erhalten“");
   } else {
     check(await bo.isDisabled('button:has-text("E-Mail senden")'), "Ohne E-Mail-Integration ist der Versand deaktiviert");
   }
@@ -203,7 +217,7 @@ async function main() {
     await gl.click('button:has-text("Speichern")');
     await gl.waitForSelector('section :text("Demo Freizügigkeitsstiftung A")');
     await gl.click('button:has-text("Neuer Geldeingang")');
-    await gl.selectOption('select[name="foundationId"]', { label: "Demo Freizügigkeitsstiftung A" });
+    await gl.fill('input[name="foundationName"]', "Demo Freizügigkeitsstiftung A");
     await gl.fill('input[name="amount"]', "35'000.00");
     await gl.fill('input[name="receivedOn"]', "2026-11-20");
     await gl.click('button:has-text("Speichern")');
@@ -215,6 +229,19 @@ async function main() {
     check(ro?.status() === 200 && !(await adv.isVisible('button:has-text("Neuer Geldeingang")')), "Berater: Portfolio nur lesend");
     await adv.goto(`${BASE}/portfolio`);
     check(!(await adv.isVisible("text=Eingegangene Gelder (Filter)")), "Berater: kein Gesamtbetrag über alle Kunden");
+    await bo.goto(`${BASE}/pruefung/uebermittlungen?q=Fiktiv${suffix}`);
+    check(!(await bo.isVisible("text=Konto eröffnet")) && (await bo.isVisible('td span:has-text("Rückmeldung erhalten")')), "Backoffice sieht „Konto eröffnet“ nicht, nur „Rückmeldung erhalten“");
+    // free-text foundation on a money booking creates and links the foundation
+    await gl.click('button:has-text("Neuer Geldeingang")');
+    await gl.fill('input[name="foundationName"]', `Neue Teststiftung ${suffix}`);
+    await gl.fill('input[name="amount"]', "1000");
+    await gl.fill('input[name="receivedOn"]', "2026-11-21");
+    await gl.click('button:has-text("Speichern")');
+    await gl.waitForSelector(`section :text("Neue Teststiftung ${suffix}")`);
+    check(await gl.isVisible("text=CHF 36'000.00") || await gl.isVisible("text=CHF 36’000.00"), "Geldeingang mit frei eingetragener Stiftung gebucht");
+    await gl.goto(`${BASE}/dashboard?jahr=2026&monat=11`);
+    check(await gl.isVisible("text=Auswertung nach Zeitraum") && (await gl.isVisible("text=Eingegangene Gelder · November 2026")), "GL-Dashboard: Auswertung nach Monat und Jahr");
+    await shot(gl, "12-dashboard-auswertung");
     await gl.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);
     check(await gl.isVisible(`a[href="/kunden/${customerId}"]`), "Kundenstatus „Rückmeldung erhalten“ nach Kontoeröffnung, Filter greift");
     await gl.goto(`${BASE}/kunden/${customerId}`);

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can } from "@/server/authz";
+import { can, seesTransmissionDate } from "@/server/authz";
 import { listApplications } from "@/server/services/applications";
 import { listBrokers } from "@/server/services/brokers";
 import { listAdvisorOptions } from "@/server/services/users";
@@ -89,13 +89,13 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
             <Th>Berater</Th>
             <Th>Brokerfirma</Th>
             <SortTh base={base} sp={sp} col="eingang" label="Suchanfrage" defaultSort="eingang" />
-            <SortTh base={base} sp={sp} col="uebermittelt" label="An Zentralstelle" />
+            {seesTransmissionDate(actor) && <SortTh base={base} sp={sp} col="uebermittelt" label="An Zentralstelle" />}
             <Th>Status</Th>
             {actor.role === "pensora_gl" && <Th>Vollmacht</Th>}
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && <EmptyRow cols={actor.role === "pensora_gl" ? 10 : 9} />}
+          {rows.length === 0 && <EmptyRow cols={(actor.role === "pensora_gl" ? 10 : 9) - (seesTransmissionDate(actor) ? 0 : 1)} />}
           {rows.map((a) => (
             <tr key={a.id} className="hover:bg-surface">
               <Td><Link href={`/antraege/${a.id}`} className="font-medium text-brand-700 hover:underline">{a.lastName} {a.firstName}</Link></Td>
@@ -105,7 +105,7 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
               <Td>{a.advisorName}</Td>
               <Td>{a.brokerName ?? <span className="text-muted">Pensora</span>}</Td>
               <Td className="whitespace-nowrap">{formatDateTime(a.submittedToPensoraAt)}</Td>
-              <Td className="whitespace-nowrap">{formatDate(a.transmittedAt)}</Td>
+              {seesTransmissionDate(actor) && <Td className="whitespace-nowrap">{formatDateTime(a.transmittedAt)}</Td>}
               <Td><ApplicationStatus review={a.reviewStatus} outcome={a.outcomeStatus} phase={a.phase} /></Td>
               {actor.role === "pensora_gl" && (
                 <Td className="whitespace-nowrap">{a.pdfDocumentId ? <a className="text-brand-700 hover:underline" href={`/api/dokumente/${a.pdfDocumentId}?download=1`}>PDF herunterladen</a> : <span className="text-muted">–</span>}</Td>

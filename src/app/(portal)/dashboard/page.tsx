@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
 import { ROLE_LABELS } from "@/server/authz";
-import { dashboardData } from "@/server/services/dashboard";
-import { ButtonLink, Card, EmptyRow, PageHeader, Stat, Table, Td, Th } from "@/components/ui";
+import { dashboardData, glReport } from "@/server/services/dashboard";
+import { listBrokers } from "@/server/services/brokers";
+import { listAdvisorOptions } from "@/server/services/users";
+import { sp1 } from "@/components/table-nav";
+import { ButtonLink, Card, EmptyRow, PageHeader, Select, Stat, Table, Td, Th, btn } from "@/components/ui";
 import { formatChf, formatDate, formatDateTime } from "@/lib/format";
 import { OUTCOME_STATUS_LABELS, REVIEW_STATUS_LABELS } from "@/lib/labels";
 
@@ -12,10 +15,15 @@ export const metadata: Metadata = { title: "Dashboard" };
 const statusLabel = (kind: string, s: string) =>
   kind === "review" ? REVIEW_STATUS_LABELS[s as keyof typeof REVIEW_STATUS_LABELS] : kind === "outcome" ? OUTCOME_STATUS_LABELS[s as keyof typeof OUTCOME_STATUS_LABELS] : "Antrag gestartet";
 
-export default async function DashboardPage() {
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   const actor = await requireActor("dashboard.view");
+  const sp = await searchParams;
   const d = await dashboardData(actor);
   const r = actor.role;
+  const rf = { year: Number(sp1(sp, "jahr")) || undefined, month: Number(sp1(sp, "monat")) || undefined, brokerFirmId: sp1(sp, "broker"), advisorId: sp1(sp, "berater") };
+  const [report, brokers, advisors] = r === "pensora_gl" ? await Promise.all([glReport(actor, rf), listBrokers(actor), listAdvisorOptions(actor)]) : [null, [], []];
   const isAdvisor = r === "broker_advisor" || r === "pensora_advisor";
   return (
     <>
@@ -36,6 +44,49 @@ export default async function DashboardPage() {
           {d.backoffice && <Stat label="Neu zur Prüfung" value={d.backoffice.newIn} href="/pruefung?status=neu_eingegangen" />}
           {d.backoffice && <Stat label="Bereit zur Übermittlung" value={d.backoffice.ready} href="/pruefung?status=bereit_zur_uebermittlung" />}
         </div>
+      )}
+
+      {report && (
+        <Card title="Auswertung nach Zeitraum" className="mb-6">
+          <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <Select name="jahr" defaultValue={String(report.year)} aria-label="Jahr">
+              {report.years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </Select>
+            <Select name="monat" defaultValue={report.month ? String(report.month) : ""} aria-label="Monat">
+              <option value="">Ganzes Jahr</option>
+              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </Select>
+            <Select name="broker" defaultValue={rf.brokerFirmId ?? ""} aria-label="Brokerfirma">
+              <option value="">Alle Brokerfirmen</option>
+              <option value="pensora">Pensora (intern)</option>
+              {brokers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select>
+            <Select name="berater" defaultValue={rf.advisorId ?? ""} aria-label="Berater">
+              <option value="">Alle Berater</option>
+              {advisors.map((a) => <option key={a.id} value={a.id}>{`${a.name} (${a.firmName})`}</option>)}
+            </Select>
+            <div className="flex gap-2"><button className={btn.primary}>Anzeigen</button><Link href="/dashboard" className={btn.secondary}>Zurücksetzen</Link></div>
+          </form>
+          <div className="mb-5 grid gap-4 sm:grid-cols-2">
+            <Stat label={`Eingegangene Gelder · ${report.month ? `${MONTHS[report.month - 1]} ` : ""}${report.year}`} value={formatChf(report.received)} hint="Nach Datum des Geldeingangs" />
+            <Stat label={`Eingereichte Anträge · ${report.month ? `${MONTHS[report.month - 1]} ` : ""}${report.year}`} value={report.submitted} hint="Nach Übergabe an Pensora" />
+          </div>
+          <div className="-mx-5 -mb-5">
+            <Table>
+              <thead><tr><Th>Monat {report.year}</Th><Th className="text-right">Eingegangene Gelder</Th><Th className="text-right">Eingereichte Anträge</Th></tr></thead>
+              <tbody>
+                {report.byMonth.map((m) => (
+                  <tr key={m.month} className={report.month === m.month ? "bg-brand-50 font-medium" : ""}>
+                    <Td>{MONTHS[m.month - 1]}</Td>
+                    <Td className="text-right tabular-nums">{formatChf(m.received)}</Td>
+                    <Td className="text-right tabular-nums">{m.submitted}</Td>
+                  </tr>
+                ))}
+                <tr className="font-semibold"><Td>Total {report.year}</Td><Td className="text-right tabular-nums">{formatChf(report.byMonth.reduce((s, m) => s + m.received, 0))}</Td><Td className="text-right tabular-nums">{report.byMonth.reduce((s, m) => s + m.submitted, 0)}</Td></tr>
+              </tbody>
+            </Table>
+          </div>
+        </Card>
       )}
 
       {r === "pensora_backoffice" && d.backoffice && (

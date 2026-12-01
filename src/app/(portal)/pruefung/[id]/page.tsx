@@ -15,7 +15,7 @@ import { ResponseUpload } from "../../antraege/[id]/response-upload";
 import { formatAhv } from "@/lib/ahv";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { regeneratePdfAction } from "../actions";
+import { markResponseReceivedAction, regeneratePdfAction } from "../actions";
 
 export const metadata: Metadata = { title: "Prüfung" };
 
@@ -40,7 +40,7 @@ export default async function ReviewDetailPage({ params }: PageProps<"/pruefung/
     <>
       <PageHeader
         title={`${f.lastName} ${f.firstName}`}
-        subtitle={<span className="flex flex-wrap items-center gap-2"><ReviewBadge s={app.reviewStatus} />{app.outcomeStatus && <OutcomeBadge s={app.outcomeStatus} />} Eingang {formatDateTime(app.submittedToPensoraAt)}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><ReviewBadge s={app.reviewStatus} />{app.outcomeStatus && <OutcomeBadge s={app.outcomeStatus} />} Eingang {formatDateTime(app.submittedToPensoraAt)}{app.transmittedAt && <> · Ausgang an Zentralstelle {formatDateTime(app.transmittedAt)}</>}</span>}
         breadcrumb={[{ href: transmitted ? "/pruefung/uebermittlungen" : "/pruefung", label: "Überprüfungen & Übermittlungen" }]}
         actions={
           <>
@@ -102,9 +102,27 @@ export default async function ReviewDetailPage({ params }: PageProps<"/pruefung/
               <TransmitForm applicationId={id} draft={draft} enabled={draft.emailActive && app.reviewStatus === "bereit_zur_uebermittlung"} />
             </Card>
           )}
+          {transmitted && (
+            <Card title="Antwort der Zentralstelle">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm">Aktueller Status: {app.outcomeStatus ? <OutcomeBadge s={app.outcomeStatus} /> : "–"}</div>
+                {app.outcomeStatus === "warten_auf_antwort" && can(actor, "responses.mark_received") && (
+                  <ConfirmAction
+                    action={markResponseReceivedAction}
+                    fields={{ applicationId: id }}
+                    label="Rückmeldung erhalten"
+                    variant="primary"
+                    title="Rückmeldung der Zentralstelle erhalten?"
+                    message="Der Status wechselt von „Warten auf Antwort“ auf „Rückmeldung erhalten“. Pensora GL wird benachrichtigt und erfasst das Ergebnis. Tipp: Beim Hochladen des Antwortdokuments unten passiert das automatisch."
+                    confirmLabel="Status setzen"
+                  />
+                )}
+              </div>
+            </Card>
+          )}
           {transmitted && can(actor, "responses.upload") && (
             <div id="antwort">
-              <Card title="Antwortdokument der Zentralstelle">
+              <Card title="Antwortdokument hochladen (gescannter Brief der Zentralstelle)">
                 {responses.length > 0 && (
                   <ul className="mb-4 space-y-1 text-sm">
                     {responses.map((r) => (

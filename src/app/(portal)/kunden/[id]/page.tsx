@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can, NotFoundError } from "@/server/authz";
+import { can, NotFoundError, seesTransmissionDate } from "@/server/authz";
 import { getCustomer } from "@/server/services/customers";
 import { listCustomerDocuments } from "@/server/services/documents";
 import { findOpenApplication, listCustomerApplications } from "@/server/services/applications";
@@ -96,14 +96,14 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
             <Card title="Anträge" actions={<span className="text-sm text-muted">{apps.length}</span>}>
               <div className="-m-5">
                 <Table>
-                  <thead><tr><Th>Erstellt</Th><Th>An Pensora übergeben</Th><Th>An Zentralstelle</Th><Th>Status</Th><Th>Unterlagen</Th></tr></thead>
+                  <thead><tr><Th>Erstellt</Th><Th>An Pensora übergeben</Th>{seesTransmissionDate(actor) && <Th>An Zentralstelle</Th>}<Th>Status</Th><Th>Unterlagen</Th></tr></thead>
                   <tbody>
-                    {apps.length === 0 && <EmptyRow cols={5} text="Noch keine Freizügigkeitsanfrage." />}
+                    {apps.length === 0 && <EmptyRow cols={seesTransmissionDate(actor) ? 5 : 4} text="Noch keine Freizügigkeitsanfrage." />}
                     {apps.map((a) => (
                       <tr key={a.id} className="hover:bg-surface">
                         <Td><Link className="font-medium text-brand-700 hover:underline" href={`/antraege/${a.id}`}>{formatDateTime(a.createdAt)}</Link></Td>
                         <Td>{formatDateTime(a.submittedToPensoraAt)}</Td>
-                        <Td>{formatDateTime(a.transmittedAt)}</Td>
+                        {seesTransmissionDate(actor) && <Td>{formatDateTime(a.transmittedAt)}</Td>}
                         <Td><ApplicationStatus review={a.reviewStatus} outcome={a.outcomeStatus} phase={a.phase} /></Td>
                         <Td>{a.docsComplete ? <Badge tone="green">Vollständig</Badge> : <Badge tone="amber">Offen</Badge>}</Td>
                       </tr>

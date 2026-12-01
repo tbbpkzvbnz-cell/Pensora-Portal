@@ -98,7 +98,7 @@ export async function saveTransactionAction(_: ActionState, fd: FormData): Promi
       receivedOn: str(fd, "receivedOn"),
       remark: str(fd, "remark"),
       transferOrderId: str(fd, "transferOrderId"),
-    });
+    }, str(fd, "foundationName"));
     return done(str(fd, "customerId"), "Transaktion gespeichert.");
   });
 }

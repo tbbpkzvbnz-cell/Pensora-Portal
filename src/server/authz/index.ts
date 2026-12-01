@@ -96,6 +96,31 @@ export function applicationScope(actor: Actor): SQL {
   return base;
 }
 
+/**
+ * Only Pensora GL and back office may see when Pensora sent the form to the Zentralstelle.
+ * Broker GL and all advisors (also Pensora advisors) only see the status, never the date.
+ */
+export function seesTransmissionDate(actor: Actor) {
+  return actor.role === "pensora_gl" || actor.role === "pensora_backoffice";
+}
+
+/**
+ * The back office only follows a case until the Zentralstelle answered ("Rückmeldung erhalten").
+ * Final outcomes (account opened / not possible) are reserved for Pensora GL and the advisor side.
+ */
+export function seesFinalOutcome(actor: Actor) {
+  return actor.role !== "pensora_backoffice";
+}
+export const FINAL_OUTCOMES = ["konto_eroeffnet", "kontoeroeffnung_nicht_moeglich"];
+
+/** Activity-log actions that reveal the transmission time (hidden from brokers and advisors). */
+export const TRANSMISSION_ACTIONS = ["application.transmit", "application.transmit_failed"];
+
+/** Activity-log actions hidden from a role's customer history and dashboard. */
+export function hiddenActions(actor: Actor): string[] {
+  return [...(seesTransmissionDate(actor) ? [] : TRANSMISSION_ACTIONS), ...(seesFinalOutcome(actor) ? [] : ["application.outcome"])];
+}
+
 export function isPensora(actor: Actor) {
   return actor.role.startsWith("pensora_");
 }

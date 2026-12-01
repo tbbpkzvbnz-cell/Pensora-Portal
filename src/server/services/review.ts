@@ -4,7 +4,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { applications, documents, responseDocuments, submissions, users } from "../db/schema";
-import { assertCan, type Actor } from "../authz";
+import { assertCan, type Actor, can } from "../authz";
 import { logActivity, notify } from "../audit";
 import { getEmailProvider } from "../integrations/email";
 import { readDecrypted } from "../integrations/storage";
@@ -115,7 +115,7 @@ export async function transmit(actor: Actor, applicationId: string, raw: unknown
       await recordStatus(tx, applicationId, "outcome", null, "warten_auf_antwort", actor.id, null);
     });
     await logActivity({ actor, action: "application.transmit", entityType: "application", entityId: applicationId, customerId: app.customerId, summary: `An Zentralstelle übermittelt (${p.data.recipient})` });
-    await notify([app.advisorId], { title: `An Zentralstelle übermittelt: ${app.firstName} ${app.lastName}`, link: `/antraege/${applicationId}` });
+    // No notification to the advisor: brokers and advisors must not learn when Pensora transmitted.
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await db.update(submissions).set({ status: "failed", error: msg.slice(0, 1000) }).where(eq(submissions.id, sub.id));
@@ -158,6 +158,30 @@ export async function setOutcomeStatus(actor: Actor, applicationId: string, stat
   await notify([app.advisorId], { title: `${OUTCOME_STATUS_LABELS[status as OutcomeStatus]}: ${app.firstName} ${app.lastName}`, link: `/antraege/${applicationId}` });
 }
 
+/**
+ * Back office: the Zentralstelle answered → "Rückmeldung erhalten".
+ * Only allowed while the case is "Warten auf Antwort"; the final outcome is set by Pensora GL.
+ */
+export async function markResponseReceived(actor: Actor, applicationId: string, note = "", auto = false) {
+  assertCan(actor, "responses.mark_received");
+  const app = await getApplication(actor, applicationId);
+  if (app.reviewStatus !== "uebermittelt") throw new ValidationError("Nur übermittelte Anträge können auf „Rückmeldung erhalten“ gesetzt werden.");
+  const [raw] = await db.select({ o: applications.outcomeStatus }).from(applications).where(eq(applications.id, applicationId));
+  if (raw.o !== "warten_auf_antwort") {
+    if (auto) return;
+    throw new ValidationError("Für diesen Antrag ist die Rückmeldung bereits erfasst.");
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(applications).set({ outcomeStatus: "rueckmeldung_erhalten", updatedAt: new Date() }).where(eq(applications.id, applicationId));
+    await recordStatus(tx, applicationId, "outcome", "warten_auf_antwort", "rueckmeldung_erhalten", actor.id, note.trim() || (auto ? "Automatisch beim Hochladen des Antwortdokuments" : null));
+  });
+  await logActivity({ actor, action: "application.response_received", entityType: "application", entityId: applicationId, customerId: app.customerId, summary: "Antragsstatus: Warten auf Antwort → Rückmeldung erhalten" });
+  await recomputeIntakeStatus(app.customerId);
+  const gls = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "pensora_gl"), eq(users.status, "active"), isNull(users.deletedAt)));
+  await notify(gls.map((g) => g.id), { title: `Rückmeldung erhalten: ${app.firstName} ${app.lastName}`, body: "Bitte das Ergebnis (Konto eröffnet / nicht möglich) erfassen.", link: `/antraege/${applicationId}` });
+  await notify([app.advisorId], { title: `Rückmeldung erhalten: ${app.firstName} ${app.lastName}`, link: `/antraege/${applicationId}` });
+}
+
 /* ------------------------- response documents (§7.2) ------------------------- */
 
 export async function uploadResponse(actor: Actor, applicationId: string, data: Buffer, receivedOn: string, confirmAhvLast4: string, confirmed: boolean) {
@@ -177,6 +201,7 @@ export async function uploadResponse(actor: Actor, applicationId: string, data: 
     await tx.insert(responseDocuments).values({ applicationId, documentId: doc.id, receivedOn, confirmedAhvLast4: confirmAhvLast4.replace(/\D/g, ""), createdBy: actor.id });
     return doc.id;
   });
+  if (can(actor, "responses.mark_received")) await markResponseReceived(actor, applicationId, "", true);
   await recomputeIntakeStatus(app.customerId);
   await logActivity({ actor, action: "response.upload", entityType: "document", entityId: docId, customerId: app.customerId, summary: `Antwortdokument der Zentralstelle erfasst (Eingang ${formatDate(receivedOn)})` });
   const gls = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "pensora_gl"), eq(users.status, "active"), isNull(users.deletedAt)));

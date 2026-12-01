@@ -1,9 +1,9 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { activityLog, noteRevisions, notes, users } from "../db/schema";
-import { assertCan, AuthzError, can, isPensora, NotFoundError, type Actor } from "../authz";
+import { assertCan, AuthzError, can, isPensora, NotFoundError, hiddenActions, type Actor } from "../authz";
 import { logActivity } from "../audit";
 import { assertCustomerAccess } from "./customers";
 import { ValidationError } from "./users";
@@ -65,7 +65,7 @@ export async function customerHistory(actor: Actor, customerId: string, limit = 
   return db
     .select({ id: activityLog.id, action: activityLog.action, summary: activityLog.summary, actorLabel: activityLog.actorLabel, createdAt: activityLog.createdAt, changes: activityLog.changes })
     .from(activityLog)
-    .where(and(eq(activityLog.customerId, customerId)))
+    .where(and(eq(activityLog.customerId, customerId), hiddenActions(actor).length ? notInArray(activityLog.action, hiddenActions(actor)) : undefined))
     .orderBy(desc(activityLog.createdAt))
     .limit(limit);
 }

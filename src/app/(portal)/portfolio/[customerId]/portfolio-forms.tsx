@@ -93,7 +93,10 @@ export function OrderForm({ customerId, foundations, close, edit }: { customerId
 
 type Tx = { id: string; foundationId: string; kind: string; amount: string; orderDate: string | null; receivedOn: string | null; remark: string | null; transferOrderId: string | null };
 
-export function TransactionForm({ customerId, foundations, orders, close, edit }: { customerId: string; foundations: Opt[]; orders: Opt[]; close: () => void; edit?: Tx }) {
+export function TransactionForm({ customerId, foundations, orders, close, edit, all = [] }: { customerId: string; foundations: Opt[]; orders: Opt[]; close: () => void; edit?: Tx; all?: Opt[] }) {
+  const current = foundations.find((f) => f.id === edit?.foundationId)?.name ?? (foundations.length === 1 ? foundations[0].name : "");
+  // The customer's foundations first, then all other known foundations as suggestions.
+  const suggestions = [...foundations, ...all.filter((a) => !foundations.some((f) => f.id === a.id))];
   const [kind, setKind] = useState(edit?.kind ?? "eingang");
   return (
     <ActionForm action={closeOn(close, saveTransactionAction)} className="space-y-3">
@@ -110,11 +113,9 @@ export function TransactionForm({ customerId, foundations, orders, close, edit }
                   <option value="korrektur">Korrektur (+/−)</option>
                 </Select>
               </Field>
-              <Field label="Stiftung" required error={fe.foundationId}>
-                <Select name="foundationId" defaultValue={edit?.foundationId ?? ""}>
-                  <option value="">Bitte wählen…</option>
-                  {foundations.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </Select>
+              <Field label="Eingetroffen von Stiftung" required error={fe.foundationName ?? fe.foundationId} hint="Name eintippen oder aus der Liste wählen. Neue Stiftungen werden automatisch angelegt.">
+                <Input name="foundationName" list={`stiftungen-${customerId}`} defaultValue={(s?.values?.foundationName as string | undefined) ?? current} autoComplete="off" required />
+                <datalist id={`stiftungen-${customerId}`}>{suggestions.map((f) => <option key={f.id} value={f.name} />)}</datalist>
               </Field>
               <Field label="Überwiesener Betrag (CHF)" required error={fe.amount} hint={kind === "korrektur" ? "Negativ für Abzug, z.B. -500.00" : "z.B. 35000.00"}>
                 <Input name="amount" inputMode="decimal" defaultValue={edit?.amount ?? ""} />

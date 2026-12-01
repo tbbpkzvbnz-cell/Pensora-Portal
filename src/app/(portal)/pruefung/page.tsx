@@ -58,8 +58,8 @@ export default async function ReviewQueuePage({ searchParams }: PageProps<"/prue
             <SortTh base={base} sp={sp} col="name" label="Kunde" defaultSort="eingang" />
             <Th>Berater</Th>
             <Th>Brokerfirma</Th>
-            <SortTh base={base} sp={sp} col="eingang" label="Eingangsdatum" defaultSort="eingang" />
-            <Th>Zeit</Th>
+            <SortTh base={base} sp={sp} col="eingang" label="Eingang (Datum)" defaultSort="eingang" />
+            <Th>Uhrzeit</Th>
             <Th>Dokumente</Th>
             <Th>Bearbeitungsstatus</Th>
           </tr>

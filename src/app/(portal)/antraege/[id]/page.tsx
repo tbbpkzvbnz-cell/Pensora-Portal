@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can, NotFoundError } from "@/server/authz";
+import { can, NotFoundError, seesTransmissionDate } from "@/server/authz";
 import { applicationDocuments, applicationHistory, getApplication, listCaptureLinks } from "@/server/services/applications";
 import { listResponses } from "@/server/services/review";
 import { smsState } from "@/server/integrations/sms";
@@ -90,7 +90,7 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
                 ["Brokerfirma", app.brokerName ?? "Pensora (intern)"],
                 ["Antrag erstellt", formatDateTime(app.createdAt)],
                 ["Übergabe an Pensora (Suchanfrage)", formatDateTime(app.submittedToPensoraAt)],
-                ["Übermittlung an Zentralstelle", formatDateTime(app.transmittedAt)],
+                ...(seesTransmissionDate(actor) ? [["Übermittlung an Zentralstelle", formatDateTime(app.transmittedAt)] as [string, string]] : []),
                 ["Antragsstatus", <OutcomeBadge key="o" s={app.outcomeStatus} />],
               ]}
             />

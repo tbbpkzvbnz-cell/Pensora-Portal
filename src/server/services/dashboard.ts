@@ -1,8 +1,9 @@
 import "server-only";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { activityLog, applicationStatusHistory, applications, brokerFirms, customers, documents, portfolios, responseDocuments, transactions, transferOrders, users } from "../db/schema";
-import { applicationScope, assertCan, customerScope, type Actor } from "../authz";
+import { applicationScope, assertCan, AuthzError, customerScope, hiddenActions, type Actor } from "../authz";
+import { hiddenHistory } from "./applications";
 
 const n = (v: unknown) => Number(v ?? 0);
 
@@ -26,7 +27,7 @@ export async function dashboardData(actor: Actor) {
     .select({ id: activityLog.id, summary: activityLog.summary, createdAt: activityLog.createdAt, actorLabel: activityLog.actorLabel, customerId: activityLog.customerId, first: customers.firstName, last: customers.lastName })
     .from(activityLog)
     .innerJoin(customers, eq(customers.id, activityLog.customerId))
-    .where(and(cs, ne(activityLog.action, "document.view")))
+    .where(and(cs, ne(activityLog.action, "document.view"), hiddenActions(actor).length ? notInArray(activityLog.action, hiddenActions(actor)) : undefined))
     .orderBy(desc(activityLog.createdAt))
     .limit(10);
 
@@ -35,7 +36,7 @@ export async function dashboardData(actor: Actor) {
     .from(applicationStatusHistory)
     .innerJoin(applications, eq(applications.id, applicationStatusHistory.applicationId))
     .innerJoin(customers, eq(customers.id, applications.customerId))
-    .where(as)
+    .where(and(as, hiddenHistory(actor)))
     .orderBy(desc(applicationStatusHistory.changedAt))
     .limit(10);
 
@@ -96,4 +97,60 @@ export async function dashboardData(actor: Actor) {
     ? n((await db.select({ c: count() }).from(documents).innerJoin(applications, eq(applications.id, documents.applicationId)).where(and(eq(applications.reviewStatus, "neu_eingegangen"), isNull(documents.supersededAt), isNotNull(documents.applicationId))))[0].c)
     : 0;
   return { ...base, recentActivity, recentStatus, money, byBroker, byAdvisor, backoffice, recentResponses, advisorCount, docsToReview };
+}
+
+/* ------------------------- GL report: money and applications by period ------------------------- */
+
+export type GlReportFilter = { year?: number; month?: number; brokerFirmId?: string; advisorId?: string };
+
+/**
+ * Pensora GL only. Received money (by date of receipt) and applications submitted to Pensora
+ * (by submission time, Europe/Zurich), optionally restricted to a broker firm / advisor.
+ * Always returns the 12 months of the selected year so the table can show the trend.
+ */
+export async function glReport(actor: Actor, f: GlReportFilter) {
+  if (actor.role !== "pensora_gl") throw new AuthzError();
+  const nowYear = Number(new Intl.DateTimeFormat("de-CH", { timeZone: "Europe/Zurich", year: "numeric" }).format(new Date()));
+  const year = f.year && f.year >= 2000 && f.year <= 2100 ? Math.trunc(f.year) : nowYear;
+  const month = f.month && f.month >= 1 && f.month <= 12 ? Math.trunc(f.month) : undefined;
+  const uuidRe = /^[0-9a-f-]{36}$/i;
+  const firm =
+    f.brokerFirmId === "pensora" ? sql`and c.broker_firm_id is null` : f.brokerFirmId && uuidRe.test(f.brokerFirmId) ? sql`and c.broker_firm_id = ${f.brokerFirmId}` : sql``;
+  const advisor = f.advisorId && uuidRe.test(f.advisorId) ? sql`and c.advisor_id = ${f.advisorId}` : sql``;
+
+  const money = await db.execute<{ m: number; s: string }>(sql`
+    select extract(month from coalesce(t.received_on, (t.created_at at time zone 'Europe/Zurich')::date))::int as m, coalesce(sum(t.amount), 0)::text as s
+    from ${transactions} t
+    join ${portfolios} p on p.id = t.portfolio_id and p.removed_at is null
+    join ${customers} c on c.id = p.customer_id
+    where t.deleted_at is null and (t.kind = 'korrektur' or t.received_on is not null)
+      and extract(year from coalesce(t.received_on, (t.created_at at time zone 'Europe/Zurich')::date)) = ${year}
+      ${firm} ${advisor}
+    group by 1`);
+  const apps = await db.execute<{ m: number; n: number }>(sql`
+    select extract(month from (a.submitted_to_pensora_at at time zone 'Europe/Zurich'))::int as m, count(*)::int as n
+    from ${applications} a
+    join ${customers} c on c.id = a.customer_id
+    where a.phase = 'eingereicht' and a.submitted_to_pensora_at is not null
+      and extract(year from (a.submitted_to_pensora_at at time zone 'Europe/Zurich')) = ${year}
+      ${firm} ${advisor}
+    group by 1`);
+  const byMonth = Array.from({ length: 12 }, (_, i) => ({
+    month: i + 1,
+    received: Number([...money].find((r) => Number(r.m) === i + 1)?.s ?? 0),
+    submitted: Number([...apps].find((r) => Number(r.m) === i + 1)?.n ?? 0),
+  }));
+  const pick = month ? byMonth.filter((r) => r.month === month) : byMonth;
+  const [{ min }] = [...(await db.execute<{ min: number | null }>(sql`select least(
+      (select extract(year from min(submitted_to_pensora_at at time zone 'Europe/Zurich')) from ${applications}),
+      (select extract(year from min(coalesce(received_on, created_at::date))) from ${transactions}))::int as min`))];
+  const firstYear = Math.min(min ?? nowYear, year);
+  return {
+    year,
+    month,
+    received: pick.reduce((s, r) => s + r.received, 0),
+    submitted: pick.reduce((s, r) => s + r.submitted, 0),
+    byMonth,
+    years: Array.from({ length: nowYear - firstYear + 1 }, (_, i) => nowYear - i),
+  };
 }

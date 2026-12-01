@@ -310,9 +310,32 @@ const txInput = z
     if (v.kind === "eingang" && Number(v.amount) <= 0) ctx.addIssue({ code: "custom", path: ["amount"], message: "Betrag muss positiv sein (Korrekturen als Art „Korrektur“ erfassen)" });
   });
 
-export async function saveTransaction(actor: Actor, customerId: string, txId: string | null, raw: unknown) {
+/**
+ * Resolves the foundation the money came from by its typed name: an existing foundation is reused
+ * (case-insensitive), an unknown one is added to the foundation list, and it is linked to the customer.
+ */
+async function resolveFoundationByName(actor: Actor, portfolioId: string, customerId: string, rawName: string) {
+  const name = rawName.trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 200) throw new ValidationError("Bitte Eingaben prüfen.", { foundationName: "Bitte die Stiftung angeben, von der das Geld eingetroffen ist" });
+  let [f] = await db.select({ id: foundations.id }).from(foundations).where(sql`lower(${foundations.name}) = ${name.toLowerCase()}`);
+  if (!f) {
+    [f] = await db.insert(foundations).values({ name }).onConflictDoNothing().returning({ id: foundations.id });
+    if (!f) [f] = await db.select({ id: foundations.id }).from(foundations).where(sql`lower(${foundations.name}) = ${name.toLowerCase()}`);
+    else await logActivity({ actor, action: "foundation.create", entityType: "foundation", entityId: f.id, summary: `Stiftung ${name} erfasst (bei Geldeingang)` });
+  }
+  const linked = await db.insert(portfolioFoundations).values({ portfolioId, foundationId: f.id }).onConflictDoNothing().returning({ id: portfolioFoundations.id });
+  if (linked.length) await logActivity({ actor, action: "portfolio.foundation_add", entityType: "portfolio", entityId: portfolioId, customerId, summary: `Stiftung ${name} beim Kunden hinterlegt (bei Geldeingang)` });
+  return f.id;
+}
+
+export async function saveTransaction(actor: Actor, customerId: string, txId: string | null, raw: unknown, foundationName?: string) {
   assertCan(actor, "portfolio.edit");
   const p = await activePortfolioOrThrow(actor, customerId);
+  if (foundationName !== undefined && foundationName.trim() !== "") {
+    raw = { ...(raw as Record<string, unknown>), foundationId: await resolveFoundationByName(actor, p.id, customerId, foundationName) };
+  } else if (foundationName !== undefined && !(raw as { foundationId?: string }).foundationId) {
+    throw new ValidationError("Bitte Eingaben prüfen.", { foundationName: "Bitte die Stiftung angeben, von der das Geld eingetroffen ist" });
+  }
   const d = txInput.safeParse(raw);
   if (!d.success) throw new ValidationError("Bitte Eingaben prüfen.", zodFieldErrors(d.error));
   await assertFoundationLinked(p.id, d.data.foundationId);
