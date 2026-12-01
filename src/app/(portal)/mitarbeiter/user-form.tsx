@@ -13,13 +13,16 @@ export function UserForm({
   user,
   brokers,
   withPassword,
+  canCreateFirm = true,
 }: {
   action: (s: ActionState, fd: FormData) => Promise<ActionState>;
   user?: U;
   brokers: { id: string; name: string; active: boolean }[];
   withPassword?: boolean;
+  canCreateFirm?: boolean;
 }) {
   const [role, setRole] = useState<Role>(user?.role ?? "broker_advisor");
+  const [firm, setFirm] = useState<string>(user?.brokerFirmId ?? "");
   const isBroker = BROKER_ROLES.includes(role);
   return (
     <ActionForm action={action} className="space-y-4">
@@ -40,11 +43,17 @@ export function UserForm({
                 </Select>
               </Field>
               <Field label="Brokerfirma" required={isBroker} error={fe.brokerFirmId} hint={isBroker ? undefined : "Nur für externe Broker-Rollen"}>
-                <Select name="brokerFirmId" defaultValue={v("brokerFirmId")} disabled={!isBroker} key={String(isBroker)}>
+                <Select name="brokerFirmId" value={isBroker ? firm : ""} onChange={(e) => setFirm(e.target.value)} disabled={!isBroker}>
                   <option value="">{isBroker ? "Bitte wählen…" : "Pensora (intern)"}</option>
                   {brokers.map((b) => <option key={b.id} value={b.id}>{b.name}{b.active ? "" : " (inaktiv)"}</option>)}
+                  {canCreateFirm && <option value="__neu">+ Neue Brokerfirma anlegen…</option>}
                 </Select>
               </Field>
+              {isBroker && firm === "__neu" && (
+                <Field label="Name der neuen Brokerfirma" required error={fe.newBrokerName} hint="Die Firma wird zusammen mit dem Benutzer angelegt. Adresse und Kontakt können Sie später unter Brokerfirmen ergänzen.">
+                  <Input name="newBrokerName" defaultValue={v("newBrokerName" as keyof U)} required autoFocus />
+                </Field>
+              )}
               {withPassword && (
                 <Field label="Initiales Passwort" required error={fe.password} hint="Mind. 12 Zeichen, drei Zeichenarten. Der Benutzer kann es später ändern.">
                   <Input name="password" type="password" autoComplete="new-password" required />

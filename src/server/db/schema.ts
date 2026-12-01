@@ -40,6 +40,8 @@ export const intakeStatusEnum = pgEnum("customer_intake_status", [
   "unterlagen_unvollstaendig",
   "bereit_zur_antragstellung",
   "antrag_eingereicht",
+  "link_versendet",
+  "rueckmeldung_erhalten",
 ]);
 
 export const applicationPhaseEnum = pgEnum("application_phase", [

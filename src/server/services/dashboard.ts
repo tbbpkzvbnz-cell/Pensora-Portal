@@ -18,7 +18,7 @@ export async function dashboardData(actor: Actor) {
     waiting: n((await db.select({ c: count() }).from(applications).innerJoin(customers, eq(customers.id, applications.customerId)).where(and(as, eq(applications.outcomeStatus, "warten_auf_antwort"))))[0].c),
     opened: n((await db.select({ c: count() }).from(applications).innerJoin(customers, eq(customers.id, applications.customerId)).where(and(as, eq(applications.outcomeStatus, "konto_eroeffnet"))))[0].c),
     openCases: n(
-      (await db.select({ c: count() }).from(customers).where(and(cs, inArray(customers.intakeStatus, ["neu_erfasst", "unterlagen_unvollstaendig", "bereit_zur_antragstellung"]))))[0].c,
+      (await db.select({ c: count() }).from(customers).where(and(cs, inArray(customers.intakeStatus, ["neu_erfasst", "unterlagen_unvollstaendig", "bereit_zur_antragstellung", "link_versendet"]))))[0].c,
     ),
   };
 

@@ -10,7 +10,7 @@ export default async function NewUserPage() {
   return (
     <>
       <PageHeader title="Neuer Benutzer" breadcrumb={[{ href: "/mitarbeiter", label: "Mitarbeiterverwaltung" }]} />
-      <Card><UserForm action={createUserAction} brokers={brokers} withPassword /></Card>
+      <Card><UserForm action={createUserAction} brokers={brokers} withPassword canCreateFirm={actor.permissions.has("brokers.manage")} /></Card>
     </>
   );
 }

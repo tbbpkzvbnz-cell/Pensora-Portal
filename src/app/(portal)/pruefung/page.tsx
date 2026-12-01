@@ -43,7 +43,7 @@ export default async function ReviewQueuePage({ searchParams }: PageProps<"/prue
         </Select>
         <Select name="advisor" defaultValue={f.advisorId}>
           <option value="">Alle Berater</option>
-          {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          {advisors.map((a) => <option key={a.id} value={a.id}>{actor.role === "broker_gl" ? a.name : `${a.name} (${a.firmName})`}</option>)}
         </Select>
         <Select name="status" defaultValue={f.review}>
           <option value="">Alle offenen Status</option>

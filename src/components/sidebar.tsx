@@ -47,7 +47,7 @@ export function Sidebar({ items, footer }: { items: { href: string; label: strin
         )}
       >
         <div className="mb-6 flex items-center justify-between px-6">
-          <Link href="/dashboard"><Image src="/pensora-logo.png" alt="Pensora" width={130} height={42} priority /></Link>
+          <Link href="/dashboard"><Image src="/pensora-logo.png" alt="Pensora – Ihr Kapital. Ihre Zukunft" width={150} height={44} priority /></Link>
           <button className="lg:hidden" onClick={() => setOpen(false)} aria-label="Menü schliessen"><X className="h-5 w-5" /></button>
         </div>
         {nav}

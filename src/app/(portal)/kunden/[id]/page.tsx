@@ -1,3 +1,4 @@
+import { SUBMITTED_INTAKE } from "@/lib/labels";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -9,7 +10,7 @@ import { findOpenApplication, listCustomerApplications } from "@/server/services
 import { customerHistory, listNotes } from "@/server/services/notes";
 import { getPortfolioSummary } from "@/server/services/portfolio";
 import { listAdvisorOptions } from "@/server/services/users";
-import { Alert, Badge, ButtonLink, Card, DefinitionList, EmptyRow, PageHeader, Select, Table, Tabs, Td, Th } from "@/components/ui";
+import { Alert, Badge, ButtonLink, Card, DefinitionList, EmptyRow, PageHeader, Select, Table, Tabs, Td, Th, btn } from "@/components/ui";
 import { ConfirmAction } from "@/components/forms";
 import { ApplicationStatus, DocsIndicator, IntakeBadge } from "@/components/status-badges";
 import { NotesPanel } from "@/components/notes-panel";
@@ -37,7 +38,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
     findOpenApplication(id),
     can(actor, "portfolio.view") ? getPortfolioSummary(actor, id) : Promise.resolve(null),
   ]);
-  const canEdit = can(actor, "customers.edit") && (c.intakeStatus !== "antrag_eingereicht" || can(actor, "customers.edit_after_submission"));
+  // Pensora GL can download the complete, signed authority form (incl. ID copies) of the latest submitted application.
+  const pdfApp = actor.role === "pensora_gl" ? apps.find((a) => a.pdfDocumentId) : undefined;
+  const canEdit = can(actor, "customers.edit") && (!SUBMITTED_INTAKE.includes(c.intakeStatus) || can(actor, "customers.edit_after_submission"));
   const tabs = [
     { key: "uebersicht", href: `/kunden/${id}`, label: "Übersicht" },
     { key: "dokumente", href: `/kunden/${id}?tab=dokumente`, label: `Dokumente (${docs.filter((d) => !d.supersededAt).length})` },
@@ -51,6 +54,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         breadcrumb={[{ href: "/kunden", label: "Kunden" }]}
         actions={
           <>
+            {pdfApp && <a className={btn.secondary} href={`/api/dokumente/${pdfApp.pdfDocumentId}?download=1`}>Vollmacht inkl. ID und Unterschrift (PDF)</a>}
             {canEdit && <ButtonLink variant="secondary" href={`/kunden/${id}/bearbeiten`}>Stammdaten bearbeiten</ButtonLink>}
             {can(actor, "applications.create") &&
               (openApp ? (

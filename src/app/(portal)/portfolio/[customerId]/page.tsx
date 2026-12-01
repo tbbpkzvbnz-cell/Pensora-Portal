@@ -5,7 +5,7 @@ import { requireActor } from "@/server/auth/session";
 import { can, NotFoundError } from "@/server/authz";
 import { getPortfolio, listFoundations } from "@/server/services/portfolio";
 import { customerHistory, listNotes } from "@/server/services/notes";
-import { Alert, Badge, Card, DefinitionList, EmptyRow, Input, PageHeader, Table, Tabs, Td, Th } from "@/components/ui";
+import { Badge, Card, DefinitionList, EmptyRow, Input, PageHeader, Table, Tabs, Td, Th } from "@/components/ui";
 import { ConfirmAction } from "@/components/forms";
 import { NotesPanel } from "@/components/notes-panel";
 import { HistoryList } from "@/components/history-list";
@@ -53,136 +53,138 @@ export default async function PortfolioDetailPage({ params, searchParams }: Page
   const orderOpts = data.orders.map((o) => ({ id: o.o.id, name: `${o.name} · ${formatDate(o.o.orderDate)}${o.o.orderAmount ? ` · ${formatChf(o.o.orderAmount)}` : ""}` }));
   const tabs = [
     { key: "uebersicht", href: `/portfolio/${customerId}`, label: "Übersicht" },
-    { key: "stiftungen", href: `/portfolio/${customerId}?tab=stiftungen`, label: "Stiftungen & Überweisungsaufträge" },
-    { key: "transaktionen", href: `/portfolio/${customerId}?tab=transaktionen`, label: "Transaktionen" },
     { key: "notizen", href: `/portfolio/${customerId}?tab=notizen`, label: "Historie & Notizen" },
   ];
+  // One combined view per foundation: transfer orders and transactions in a single, date-sorted list.
+  type Entry = { key: string; date: string | null; sort: number; kind: "auftrag" | "eingang" | "korrektur"; node: React.ReactNode };
+  const entriesFor = (foundationId: string): Entry[] => [
+    ...data.orders
+      .filter(({ o }) => o.foundationId === foundationId)
+      .map(({ o }) => ({
+        key: `o-${o.id}`,
+        date: o.orderDate,
+        sort: new Date(o.orderDate ?? o.createdAt).getTime(),
+        kind: "auftrag" as const,
+        node: (
+          <>
+            <Td className="whitespace-nowrap">{formatDate(o.orderDate)}</Td>
+            <Td><span className="mr-2">Überweisungsauftrag</span><Badge tone={o.status === "ausgefuehrt" ? "green" : o.status === "storniert" ? "gray" : "violet"}>{TRANSFER_ORDER_STATUS_LABELS[o.status]}</Badge></Td>
+            <Td className="text-right tabular-nums text-muted">{o.orderAmount ? formatChf(o.orderAmount) : "–"}</Td>
+            <Td className="text-sm">{o.receivedOn ? `Eingang ${formatDate(o.receivedOn)}${o.receivedAmount ? ` · ${formatChf(o.receivedAmount)}` : ""}` : "–"}</Td>
+            <Td className="text-xs text-muted">{formatDateTime(o.createdAt)}</Td>
+            {edit && <Td className="w-72 text-right"><OrderToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} edit={o} /></Td>}
+          </>
+        ),
+      })),
+    ...data.transactions
+      .filter(({ t }) => t.foundationId === foundationId)
+      .map(({ t, by }) => ({
+        key: `t-${t.id}`,
+        date: t.receivedOn,
+        sort: new Date(t.receivedOn ?? t.createdAt).getTime(),
+        kind: t.kind,
+        node: (
+          <>
+            <Td className="whitespace-nowrap">{t.receivedOn ? formatDate(t.receivedOn) : <Badge tone="amber">ausstehend</Badge>}</Td>
+            <Td>{t.kind === "korrektur" ? <Badge tone="amber">Korrektur</Badge> : "Geldeingang"}</Td>
+            <Td className="text-right font-medium tabular-nums">{formatChf(t.amount)}</Td>
+            <Td className="max-w-xs whitespace-pre-wrap text-sm">{t.remark ?? "–"}</Td>
+            <Td className="text-xs text-muted">{formatDateTime(t.createdAt)}<br />{by}{t.updatedAt.getTime() - t.createdAt.getTime() > 1000 && <><br />geändert {formatDateTime(t.updatedAt)}</>}</Td>
+            {edit && (
+              <Td className="w-72">
+                <div className="flex flex-wrap justify-end gap-2">
+                  <TransactionToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} orders={orderOpts} edit={t} />
+                  <ConfirmAction action={deleteTransactionAction} fields={{ customerId, txId: t.id }} label="Stornieren" title="Transaktion stornieren?" message="Die Transaktion wird nicht mehr mitgerechnet, bleibt aber im Protokoll nachvollziehbar." confirmLabel="Stornieren" danger>
+                    <Input name="reason" placeholder="Begründung (Pflicht)" required />
+                  </ConfirmAction>
+                </div>
+              </Td>
+            )}
+          </>
+        ),
+      })),
+  ].sort((a, b) => b.sort - a.sort);
+
   return (
     <>
       {header}
       <Tabs tabs={tabs} active={tab} />
 
       {tab === "uebersicht" && (
-        <div className="grid gap-6 xl:grid-cols-3">
-          <Card title="Kundeninformationen" className="xl:col-span-2">
-            <DefinitionList
-              items={[
-                ["Name", c.lastName],
-                ["Vorname", c.firstName],
-                ["Geburtsdatum", formatDate(c.birthDate)],
-                ["Telefon", formatPhone(c.phone)],
-                ["E-Mail", c.email],
-                ["Broker", data.cust.brokerName ?? "Pensora (intern)"],
-                ["Berater", data.cust.advisorName],
-                ["Im Portfolio seit", formatDateTime(data.portfolio.addedAt)],
-              ]}
-            />
-          </Card>
-          <Card title="Eingegangene Gelder">
-            <div className="text-3xl font-semibold tabular-nums text-brand-700">{formatChf(data.total)}</div>
-            <div className="mt-1 text-xs text-muted">Letzter Eingang {formatDate(data.lastReceivedOn)} · automatisch aus Transaktionen berechnet</div>
-            <ul className="mt-4 divide-y divide-line text-sm">
-              {data.byFoundation.length === 0 && <li className="py-2 text-muted">Noch keine Stiftung hinterlegt.</li>}
-              {data.byFoundation.map((f) => (
-                <li key={f.foundationId} className="flex justify-between py-2"><span>{f.name}</span><span className="tabular-nums">{formatChf(f.total)}</span></li>
-              ))}
-              {data.byFoundation.length > 0 && <li className="flex justify-between py-2 font-semibold"><span>Gesamteingang</span><span className="tabular-nums">{formatChf(data.total)}</span></li>}
-            </ul>
-            {edit && (
-              <div className="mt-4 border-t border-line pt-4">
-                <ConfirmAction action={removeFromPortfolioAction} fields={{ customerId }} label="Aus Portfolio entfernen" title="Aus dem Portfolio entfernen?" message="Nur möglich, wenn keine Transaktionen oder Überweisungsaufträge erfasst sind (Aufbewahrungspflicht)." confirmLabel="Entfernen" danger />
-              </div>
+        <div className="space-y-6">
+          <div className="grid gap-6 xl:grid-cols-3">
+            <Card title="Kundeninformationen" className="xl:col-span-2">
+              <DefinitionList
+                items={[
+                  ["Name", `${c.lastName} ${c.firstName}`],
+                  ["Geburtsdatum", formatDate(c.birthDate)],
+                  ["Telefon", formatPhone(c.phone)],
+                  ["E-Mail", c.email],
+                  ["Broker", data.cust.brokerName ?? "Pensora (intern)"],
+                  ["Berater", data.cust.advisorName],
+                  ["Im Portfolio seit", formatDateTime(data.portfolio.addedAt)],
+                ]}
+              />
+            </Card>
+            <Card title="Eingegangene Gelder dieses Kunden">
+              <div className="text-3xl font-semibold tabular-nums text-brand-700">{formatChf(data.total)}</div>
+              <div className="mt-1 text-xs text-muted">Letzter Eingang {formatDate(data.lastReceivedOn)} · automatisch aus den Geldeingängen berechnet</div>
+              {edit && (
+                <div className="mt-4 border-t border-line pt-4">
+                  <ConfirmAction action={removeFromPortfolioAction} fields={{ customerId }} label="Aus Portfolio entfernen" title="Aus dem Portfolio entfernen?" message="Nur möglich, wenn keine Transaktionen oder Überweisungsaufträge erfasst sind (Aufbewahrungspflicht)." confirmLabel="Entfernen" danger />
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <Card
+            title="Stiftungen, Überweisungsaufträge und Geldeingänge"
+            actions={
+              edit && (
+                <div className="flex flex-wrap gap-2">
+                  <FoundationToggle label="Stiftung hinzufügen" customerId={customerId} all={allFoundations} />
+                  {foundationOpts.length > 0 && <OrderToggle label="Neuer Überweisungsauftrag" customerId={customerId} foundations={foundationOpts} />}
+                  {foundationOpts.length > 0 && <TransactionToggle label="Neuer Geldeingang" variant="primary" customerId={customerId} foundations={foundationOpts} orders={orderOpts} />}
+                </div>
+              )
+            }
+          >
+            {data.foundations.length === 0 && <p className="text-sm text-muted">Noch keine Stiftung hinterlegt.{edit && " Bitte zuerst eine Stiftung hinzufügen, danach können Aufträge und Geldeingänge erfasst werden."}</p>}
+            <div className="-mx-5 -mb-5 divide-y divide-line">
+              {data.foundations.map((f) => {
+                const rows = entriesFor(f.pf.foundationId);
+                const sum = data.byFoundation.find((b) => b.foundationId === f.pf.foundationId)?.total ?? 0;
+                return (
+                  <section key={f.pf.id} className="pt-2">
+                    <div className="flex flex-wrap items-start justify-between gap-3 bg-surface px-5 py-3">
+                      <div>
+                        <div className="font-semibold">{f.name}</div>
+                        <div className="text-xs text-muted">
+                          {f.address && <>{f.address} · </>}Konto eröffnet {formatDate(f.pf.accountOpenedOn)}{f.pf.remark && <> · {f.pf.remark}</>}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="mr-2 text-sm"><span className="text-muted">Eingegangen </span><span className="font-semibold tabular-nums">{formatChf(sum)}</span></span>
+                        {edit && <FoundationToggle label="Bearbeiten" customerId={customerId} all={allFoundations} edit={{ pfId: f.pf.id, foundationId: f.pf.foundationId, accountOpenedOn: f.pf.accountOpenedOn, remark: f.pf.remark }} />}
+                        {edit && <ConfirmAction action={removeFoundationAction} fields={{ customerId, pfId: f.pf.id }} label="Entfernen" title="Stiftung entfernen?" message="Nur möglich, solange keine Transaktionen oder Aufträge zu dieser Stiftung bestehen." confirmLabel="Entfernen" danger />}
+                      </div>
+                    </div>
+                    <Table>
+                      <thead><tr><Th>Datum</Th><Th>Art</Th><Th className="text-right">Betrag</Th><Th>Bemerkung / Eingang</Th><Th>Erfasst</Th>{edit && <Th></Th>}</tr></thead>
+                      <tbody>
+                        {rows.length === 0 && <EmptyRow cols={edit ? 6 : 5} text="Noch keine Aufträge oder Geldeingänge." />}
+                        {rows.map((r) => <tr key={r.key} className="align-top">{r.node}</tr>)}
+                      </tbody>
+                    </Table>
+                  </section>
+                );
+              })}
+            </div>
+            {data.foundations.length > 0 && (
+              <div className="-mx-5 -mb-5 mt-5 flex justify-end border-t border-line px-5 py-4 text-sm"><span className="mr-3 text-muted">Gesamteingang</span><span className="font-semibold tabular-nums">{formatChf(data.total)}</span></div>
             )}
           </Card>
         </div>
-      )}
-
-      {tab === "stiftungen" && (
-        <div className="space-y-6">
-          <Card title="Stiftungen" actions={edit && <FoundationToggle label="Stiftung hinzufügen" customerId={customerId} all={allFoundations} />}>
-            <div className="-m-5">
-              <Table>
-                <thead><tr><Th>Stiftung</Th><Th>Konto eröffnet</Th><Th>Bemerkung</Th><Th className="text-right">Eingegangen</Th>{edit && <Th></Th>}</tr></thead>
-                <tbody>
-                  {data.foundations.length === 0 && <EmptyRow cols={5} text="Noch keine Stiftung hinterlegt." />}
-                  {data.foundations.map((f) => (
-                    <tr key={f.pf.id} className="align-top">
-                      <Td className="font-medium">{f.name}{f.address && <div className="text-xs font-normal text-muted">{f.address}</div>}</Td>
-                      <Td>{formatDate(f.pf.accountOpenedOn)}</Td>
-                      <Td className="max-w-xs whitespace-pre-wrap">{f.pf.remark ?? "–"}</Td>
-                      <Td className="text-right tabular-nums">{formatChf(data.byFoundation.find((b) => b.foundationId === f.pf.foundationId)?.total ?? 0)}</Td>
-                      {edit && (
-                        <Td className="w-72">
-                          <div className="flex flex-wrap justify-end gap-2">
-                            <FoundationToggle label="Bearbeiten" customerId={customerId} all={allFoundations} edit={{ pfId: f.pf.id, foundationId: f.pf.foundationId, accountOpenedOn: f.pf.accountOpenedOn, remark: f.pf.remark }} />
-                            <ConfirmAction action={removeFoundationAction} fields={{ customerId, pfId: f.pf.id }} label="Entfernen" title="Stiftung entfernen?" message="Nur möglich, solange keine Transaktionen oder Aufträge zu dieser Stiftung bestehen." confirmLabel="Entfernen" danger />
-                          </div>
-                        </Td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          </Card>
-          <Card title="Überweisungsaufträge" actions={edit && foundationOpts.length > 0 && <OrderToggle label="Neuer Überweisungsauftrag" variant="primary" customerId={customerId} foundations={foundationOpts} />}>
-            <div className="-m-5">
-              <Table>
-                <thead><tr><Th>Stiftung</Th><Th>Auftragsdatum</Th><Th>Status</Th><Th className="text-right">Auftragsbetrag</Th><Th>Eingangsdatum</Th><Th className="text-right">Eingegangen</Th>{edit && <Th></Th>}</tr></thead>
-                <tbody>
-                  {data.orders.length === 0 && <EmptyRow cols={7} text="Keine Überweisungsaufträge." />}
-                  {data.orders.map(({ o, name }) => (
-                    <tr key={o.id} className="align-top">
-                      <Td className="font-medium">{name}</Td>
-                      <Td>{formatDate(o.orderDate)}</Td>
-                      <Td><Badge tone={o.status === "ausgefuehrt" ? "green" : o.status === "storniert" ? "gray" : "violet"}>{TRANSFER_ORDER_STATUS_LABELS[o.status]}</Badge></Td>
-                      <Td className="text-right tabular-nums">{o.orderAmount ? formatChf(o.orderAmount) : "–"}</Td>
-                      <Td>{formatDate(o.receivedOn)}</Td>
-                      <Td className="text-right tabular-nums">{o.receivedAmount ? formatChf(o.receivedAmount) : "–"}</Td>
-                      {edit && <Td className="w-40 text-right"><OrderToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} edit={o} /></Td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {tab === "transaktionen" && (
-        <Card title="Transaktionen" actions={edit && foundationOpts.length > 0 && <TransactionToggle label="Neue Transaktion" variant="primary" customerId={customerId} foundations={foundationOpts} orders={orderOpts} />}>
-          {edit && foundationOpts.length === 0 && <div className="mb-4"><Alert tone="info">Bitte zuerst unter „Stiftungen“ eine Stiftung hinterlegen.</Alert></div>}
-          <div className="-m-5">
-            <Table>
-              <thead><tr><Th>Eingang</Th><Th>Auftrag</Th><Th>Stiftung</Th><Th>Art</Th><Th className="text-right">Betrag</Th><Th>Bemerkung</Th><Th>Erfasst</Th>{edit && <Th></Th>}</tr></thead>
-              <tbody>
-                {data.transactions.length === 0 && <EmptyRow cols={8} text="Noch keine Transaktionen." />}
-                {data.transactions.map(({ t, name, by }) => (
-                  <tr key={t.id} className="align-top">
-                    <Td className="whitespace-nowrap">{t.receivedOn ? formatDate(t.receivedOn) : <Badge tone="amber">ausstehend</Badge>}</Td>
-                    <Td className="whitespace-nowrap">{formatDate(t.orderDate)}</Td>
-                    <Td>{name}</Td>
-                    <Td>{t.kind === "korrektur" ? <Badge tone="amber">Korrektur</Badge> : "Eingang"}</Td>
-                    <Td className="text-right font-medium tabular-nums">{formatChf(t.amount)}</Td>
-                    <Td className="max-w-xs whitespace-pre-wrap text-sm">{t.remark ?? "–"}</Td>
-                    <Td className="text-xs text-muted">{formatDateTime(t.createdAt)}<br />{by}{t.updatedAt.getTime() - t.createdAt.getTime() > 1000 && <><br />geändert {formatDateTime(t.updatedAt)}</>}</Td>
-                    {edit && (
-                      <Td className="w-72">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <TransactionToggle label="Bearbeiten" customerId={customerId} foundations={foundationOpts} orders={orderOpts} edit={t} />
-                          <ConfirmAction action={deleteTransactionAction} fields={{ customerId, txId: t.id }} label="Stornieren" title="Transaktion stornieren?" message="Die Transaktion wird nicht mehr mitgerechnet, bleibt aber im Protokoll nachvollziehbar." confirmLabel="Stornieren" danger>
-                            <Input name="reason" placeholder="Begründung (Pflicht)" required />
-                          </ConfirmAction>
-                        </div>
-                      </Td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-          <div className="mt-8 flex justify-end text-sm"><span className="mr-3 text-muted">Gesamteingang</span><span className="font-semibold tabular-nums">{formatChf(data.total)}</span></div>
-        </Card>
       )}
 
       {tab === "notizen" && (

@@ -279,6 +279,7 @@ export async function createCaptureLink(actor: Actor, applicationId: string, sen
       .values({ applicationId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + hours * 3600_000), createdBy: actor.id, sentTo: sendViaSms ? app.phone : null })
       .returning();
   });
+  await recomputeIntakeStatus(app.customerId);
   let smsError: string | null = null;
   if (sendViaSms) {
     try {

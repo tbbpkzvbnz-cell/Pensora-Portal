@@ -14,14 +14,17 @@ const userData = (fd: FormData) => ({
   email: str(fd, "email"),
   phone: str(fd, "phone"),
   role: str(fd, "role"),
-  brokerFirmId: str(fd, "brokerFirmId") || null,
+  brokerFirmId: str(fd, "brokerFirmId") === NEW_FIRM ? null : str(fd, "brokerFirmId") || null,
 });
+/** Select value meaning "create a new broker firm with the typed name". */
+const NEW_FIRM = "__neu";
+const newFirm = (fd: FormData) => (str(fd, "brokerFirmId") === NEW_FIRM ? str(fd, "newBrokerName") : null);
 
 export async function createUserAction(_: ActionState, fd: FormData): Promise<ActionState> {
   let id = "";
   const res = await run(fd, async () => {
     const actor = await actorOrThrow("users.manage");
-    id = await createUser(actor, userData(fd), str(fd, "password"));
+    id = await createUser(actor, userData(fd), str(fd, "password"), newFirm(fd));
   });
   if (res?.error) return res;
   redirect(`/mitarbeiter/${id}?neu=1`);
@@ -30,7 +33,7 @@ export async function createUserAction(_: ActionState, fd: FormData): Promise<Ac
 export async function updateUserAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(fd, async () => {
     const actor = await actorOrThrow("users.manage");
-    await updateUser(actor, str(fd, "id"), userData(fd));
+    await updateUser(actor, str(fd, "id"), userData(fd), newFirm(fd));
     revalidatePath("/mitarbeiter");
     return { success: "Benutzer gespeichert." };
   });

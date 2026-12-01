@@ -2,14 +2,14 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../db";
-import { applications, brokerFirms, customers, documents, users } from "../db/schema";
+import { applications, brokerFirms, captureLinks, customers, documents, responseDocuments, users } from "../db/schema";
 import { ADVISOR_ROLES, assertCan, AuthzError, can, customerScope, NotFoundError, type Actor } from "../authz";
 import { diff, logActivity } from "../audit";
 import { ValidationError, zodFieldErrors } from "./users";
 import { isValidAhv, normalizeAhv } from "@/lib/ahv";
 import { normalizePhone } from "@/lib/phone";
 import { todayZurich } from "@/lib/format";
-import type { IntakeStatus } from "@/lib/labels";
+import { INTAKE_STATUS_LABELS, REVIEW_STATUS_LABELS, SUBMITTED_INTAKE, type IntakeStatus, type ReviewStatus } from "@/lib/labels";
 
 export const REQUIRED_DOCS = ["id_front", "id_back", "signature"] as const;
 
@@ -59,6 +59,8 @@ export type CustomerFilter = {
   brokerFirmId?: string;
   advisorId?: string;
   status?: string;
+  /** Bearbeitungsstand (review status of the latest application) */
+  review?: string;
   sort?: string;
   dir?: string;
   page?: number;
@@ -87,8 +89,11 @@ function filterConds(actor: Actor, f: CustomerFilter): SQL[] {
   if (f.brokerFirmId === "pensora") conds.push(isNull(customers.brokerFirmId));
   else if (f.brokerFirmId) conds.push(eq(customers.brokerFirmId, f.brokerFirmId));
   if (f.advisorId) conds.push(eq(customers.advisorId, f.advisorId));
-  if (f.status && ["neu_erfasst", "unterlagen_unvollstaendig", "bereit_zur_antragstellung", "antrag_eingereicht"].includes(f.status)) {
+  if (f.status && f.status in INTAKE_STATUS_LABELS) {
     conds.push(eq(customers.intakeStatus, f.status as IntakeStatus));
+  }
+  if (f.review && f.review in REVIEW_STATUS_LABELS) {
+    conds.push(sql`(select a.review_status from ${applications} a where a.id = ${latestApp}) = ${f.review as ReviewStatus}`);
   }
   return conds;
 }
@@ -207,7 +212,7 @@ export async function createCustomer(actor: Actor, raw: unknown, advisorId?: str
 export async function updateCustomer(actor: Actor, id: string, raw: unknown) {
   assertCan(actor, "customers.edit");
   const { customer: before } = await getCustomer(actor, id);
-  if (before.intakeStatus === "antrag_eingereicht" && !can(actor, "customers.edit_after_submission")) {
+  if (SUBMITTED_INTAKE.includes(before.intakeStatus) && !can(actor, "customers.edit_after_submission")) {
     throw new AuthzError("Nach der Übergabe an Pensora können Stammdaten nur noch durch Pensora geändert werden.");
   }
   const p = customerInput.safeParse(raw);
@@ -250,8 +255,22 @@ export async function recomputeIntakeStatus(customerId: string, tx: Tx | typeof 
     .where(and(eq(documents.customerId, customerId), isNull(documents.deletedAt), isNull(documents.supersededAt), inArray(documents.type, [...REQUIRED_DOCS])));
   const [{ apps }] = await tx.select({ apps: count() }).from(applications).where(eq(applications.customerId, customerId));
   const types = new Set(docs.map((d) => d.type));
+  // "Rückmeldung erhalten": the Zentralstelle answered (response document uploaded or an answer status set).
+  const [{ answered }] = await tx
+    .select({
+      answered: sql<boolean>`exists (select 1 from ${applications} a where a.customer_id = ${customerId} and a.phase = 'eingereicht' and (a.outcome_status in ('rueckmeldung_erhalten','konto_eroeffnet','kontoeroeffnung_nicht_moeglich') or exists (select 1 from ${responseDocuments} r where r.application_id = a.id)))`,
+    })
+    .from(sql`(select 1) one`);
+  // "Link versendet": an open draft has an active, unexpired capture link.
+  const [{ linkOpen }] = await tx
+    .select({
+      linkOpen: sql<boolean>`exists (select 1 from ${captureLinks} l join ${applications} a on a.id = l.application_id where a.customer_id = ${customerId} and a.phase = 'entwurf' and l.status = 'active' and l.expires_at > now())`,
+    })
+    .from(sql`(select 1) one`);
   let next: IntakeStatus;
-  if (submitted > 0) next = "antrag_eingereicht";
+  if (answered) next = "rueckmeldung_erhalten";
+  else if (submitted > 0) next = "antrag_eingereicht";
+  else if (linkOpen) next = "link_versendet";
   else if (REQUIRED_DOCS.every((t) => types.has(t))) next = "bereit_zur_antragstellung";
   else if (types.size > 0 || apps > 0) next = "unterlagen_unvollstaendig";
   else next = "neu_erfasst";

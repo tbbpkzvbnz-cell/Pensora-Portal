@@ -1,4 +1,5 @@
 import "server-only";
+import { recomputeIntakeStatus } from "./customers";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
@@ -153,6 +154,7 @@ export async function setOutcomeStatus(actor: Actor, applicationId: string, stat
     summary: `Antragsstatus: ${app.outcomeStatus ? OUTCOME_STATUS_LABELS[app.outcomeStatus] : "–"} → ${OUTCOME_STATUS_LABELS[status as OutcomeStatus]}`,
     changes: { outcomeStatus: { from: app.outcomeStatus, to: status } },
   });
+  await recomputeIntakeStatus(app.customerId);
   await notify([app.advisorId], { title: `${OUTCOME_STATUS_LABELS[status as OutcomeStatus]}: ${app.firstName} ${app.lastName}`, link: `/antraege/${applicationId}` });
 }
 
@@ -175,6 +177,7 @@ export async function uploadResponse(actor: Actor, applicationId: string, data: 
     await tx.insert(responseDocuments).values({ applicationId, documentId: doc.id, receivedOn, confirmedAhvLast4: confirmAhvLast4.replace(/\D/g, ""), createdBy: actor.id });
     return doc.id;
   });
+  await recomputeIntakeStatus(app.customerId);
   await logActivity({ actor, action: "response.upload", entityType: "document", entityId: docId, customerId: app.customerId, summary: `Antwortdokument der Zentralstelle erfasst (Eingang ${formatDate(receivedOn)})` });
   const gls = await db.select({ id: users.id }).from(users).where(and(eq(users.role, "pensora_gl"), eq(users.status, "active"), isNull(users.deletedAt)));
   await notify(gls.map((g) => g.id), { title: `Antwort Zentralstelle eingegangen: ${app.firstName} ${app.lastName}`, body: "Bitte Antragsstatus aktualisieren.", link: `/antraege/${applicationId}` });

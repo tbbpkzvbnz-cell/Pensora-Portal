@@ -41,7 +41,8 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Kunden im Portfolio" value={total.toLocaleString("de-CH")} />
-        <Stat label="Eingegangene Gelder (Filter)" value={formatChf(sum)} />
+        {/* Totals across customers are reserved for Pensora GL; others see amounts per customer only. */}
+        {actor.role === "pensora_gl" && <Stat label="Eingegangene Gelder (Filter)" value={formatChf(sum)} />}
         {candidates.length > 0 && <Stat label="Konto eröffnet, noch nicht aufgenommen" value={candidates.length} />}
       </div>
       {candidates.length > 0 && (
@@ -68,7 +69,7 @@ export default async function PortfolioPage({ searchParams }: PageProps<"/portfo
         {advisors.length > 0 && (
           <Select name="advisor" defaultValue={f.advisorId}>
             <option value="">Alle Berater</option>
-            {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {advisors.map((a) => <option key={a.id} value={a.id}>{actor.role === "broker_gl" ? a.name : `${a.name} (${a.firmName})`}</option>)}
           </Select>
         )}
         <button className={btn.secondary}>Filtern</button>

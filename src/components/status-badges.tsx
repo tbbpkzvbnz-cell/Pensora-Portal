@@ -1,7 +1,7 @@
 import { Badge, type Tone } from "./ui";
 import { INTAKE_STATUS_LABELS, OUTCOME_STATUS_LABELS, REVIEW_STATUS_LABELS, type IntakeStatus, type OutcomeStatus, type ReviewStatus } from "@/lib/labels";
 
-const INTAKE_TONE: Record<IntakeStatus, Tone> = { neu_erfasst: "blue", unterlagen_unvollstaendig: "amber", bereit_zur_antragstellung: "violet", antrag_eingereicht: "green" };
+const INTAKE_TONE: Record<IntakeStatus, Tone> = { neu_erfasst: "blue", unterlagen_unvollstaendig: "amber", bereit_zur_antragstellung: "violet", link_versendet: "amber", antrag_eingereicht: "green", rueckmeldung_erhalten: "violet" };
 const REVIEW_TONE: Record<ReviewStatus, Tone> = {
   neu_eingegangen: "blue",
   in_pruefung: "violet",

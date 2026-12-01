@@ -12,7 +12,7 @@ export default async function CapturePage({ params }: PageProps<"/erfassung/[tok
   return (
     <div className="min-h-screen bg-surface">
       <header className="flex justify-center border-b border-line bg-white py-4">
-        <Image src="/pensora-logo.png" alt="Pensora" width={120} height={39} priority />
+        <Image src="/pensora-logo.png" alt="Pensora" width={128} height={38} priority />
       </header>
       <main className="mx-auto max-w-lg px-4 py-6">
         {!ctx ? (

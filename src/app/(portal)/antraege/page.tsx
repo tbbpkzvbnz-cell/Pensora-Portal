@@ -64,7 +64,7 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
         {advisors.length > 0 && (
           <Select name="advisor" defaultValue={f.advisorId}>
             <option value="">{actor.role === "broker_gl" ? "Alle Mitarbeiter" : "Alle Berater"}</option>
-            {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {advisors.map((a) => <option key={a.id} value={a.id}>{actor.role === "broker_gl" ? a.name : `${a.name} (${a.firmName})`}</option>)}
           </Select>
         )}
         <Select name="status" defaultValue={f.outcome}>
@@ -91,10 +91,11 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
             <SortTh base={base} sp={sp} col="eingang" label="Suchanfrage" defaultSort="eingang" />
             <SortTh base={base} sp={sp} col="uebermittelt" label="An Zentralstelle" />
             <Th>Status</Th>
+            {actor.role === "pensora_gl" && <Th>Vollmacht</Th>}
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && <EmptyRow cols={9} />}
+          {rows.length === 0 && <EmptyRow cols={actor.role === "pensora_gl" ? 10 : 9} />}
           {rows.map((a) => (
             <tr key={a.id} className="hover:bg-surface">
               <Td><Link href={`/antraege/${a.id}`} className="font-medium text-brand-700 hover:underline">{a.lastName} {a.firstName}</Link></Td>
@@ -106,6 +107,9 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/ant
               <Td className="whitespace-nowrap">{formatDateTime(a.submittedToPensoraAt)}</Td>
               <Td className="whitespace-nowrap">{formatDate(a.transmittedAt)}</Td>
               <Td><ApplicationStatus review={a.reviewStatus} outcome={a.outcomeStatus} phase={a.phase} /></Td>
+              {actor.role === "pensora_gl" && (
+                <Td className="whitespace-nowrap">{a.pdfDocumentId ? <a className="text-brand-700 hover:underline" href={`/api/dokumente/${a.pdfDocumentId}?download=1`}>PDF herunterladen</a> : <span className="text-muted">–</span>}</Td>
+              )}
             </tr>
           ))}
         </tbody>

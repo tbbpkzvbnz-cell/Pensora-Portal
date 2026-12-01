@@ -26,7 +26,7 @@ export default async function UserDetailPage({ params, searchParams }: PageProps
       {sp.neu && <div className="mb-4"><Alert tone="success">Benutzer wurde erstellt. Die Anmeldung erfolgt mit E-Mail oder Telefonnummer, Passwort und SMS-Code.</Alert></div>}
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="xl:col-span-2">
-          <Card title="Stammdaten"><UserForm action={updateUserAction} brokers={brokers} user={user} /></Card>
+          <Card title="Stammdaten"><UserForm action={updateUserAction} brokers={brokers} user={user} canCreateFirm={actor.permissions.has("brokers.manage")} /></Card>
         </div>
         <div className="space-y-6">
           <Card title="Konto">

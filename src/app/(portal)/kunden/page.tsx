@@ -8,7 +8,7 @@ import { listAdvisorOptions } from "@/server/services/users";
 import { ButtonLink, EmptyRow, Input, PageHeader, Select, Table, Td, Th, btn } from "@/components/ui";
 import { Pagination, SortTh, sp1, withParams } from "@/components/table-nav";
 import { ApplicationStatus, DocsIndicator, IntakeBadge } from "@/components/status-badges";
-import { INTAKE_STATUS_LABELS } from "@/lib/labels";
+import { INTAKE_STATUS_LABELS, REVIEW_STATUS_LABELS } from "@/lib/labels";
 import { ageFrom, formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 
@@ -23,6 +23,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
     brokerFirmId: isGl ? sp1(sp, "broker") : undefined,
     advisorId: actor.role === "broker_advisor" || actor.role === "pensora_advisor" ? undefined : sp1(sp, "advisor"),
     status: sp1(sp, "status"),
+    review: isGl ? sp1(sp, "bearbeitung") : undefined,
     sort: sp1(sp, "sort") || "erfasst",
     dir: sp1(sp, "dir") || "desc",
     page: Number(sp1(sp, "page")) || 1,
@@ -45,7 +46,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
           </>
         }
       />
-      <form className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <form className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Input name="q" placeholder="Name, E-Mail, Telefon…" defaultValue={f.q} className="lg:col-span-2" />
         {isGl && (
           <Select name="broker" defaultValue={f.brokerFirmId}>
@@ -57,12 +58,18 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
         {advisors.length > 0 && (
           <Select name="advisor" defaultValue={f.advisorId}>
             <option value="">{actor.role === "broker_gl" ? "Alle Mitarbeiter" : "Alle Berater"}</option>
-            {advisors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {advisors.map((a) => <option key={a.id} value={a.id}>{actor.role === "broker_gl" ? a.name : `${a.name} (${a.firmName})`}</option>)}
+          </Select>
+        )}
+        {isGl && (
+          <Select name="bearbeitung" defaultValue={f.review} aria-label="Bearbeitungsstand">
+            <option value="">Alle Bearbeitungsstände</option>
+            {Object.entries(REVIEW_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         )}
         <div className="flex gap-2">
-          <Select name="status" defaultValue={f.status}>
-            <option value="">Alle Status</option>
+          <Select name="status" defaultValue={f.status} aria-label="Kundenstatus">
+            <option value="">Alle Kundenstatus</option>
             {Object.entries(INTAKE_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
           <button className={btn.secondary}>Filtern</button>

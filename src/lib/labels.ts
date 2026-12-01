@@ -2,8 +2,13 @@ export const INTAKE_STATUS_LABELS = {
   neu_erfasst: "Neu erfasst",
   unterlagen_unvollstaendig: "Unterlagen unvollständig",
   bereit_zur_antragstellung: "Bereit zur Antragstellung",
+  link_versendet: "Link versendet",
   antrag_eingereicht: "Antrag eingereicht",
+  rueckmeldung_erhalten: "Rückmeldung erhalten",
 } as const;
+
+/** Intake markers that mean the case is already with Pensora (master data locked for advisors). */
+export const SUBMITTED_INTAKE: readonly string[] = ["antrag_eingereicht", "rueckmeldung_erhalten"];
 
 export const REVIEW_STATUS_LABELS = {
   neu_eingegangen: "Neu eingegangen",

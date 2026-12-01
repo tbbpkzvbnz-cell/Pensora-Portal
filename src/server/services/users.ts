@@ -99,12 +99,15 @@ export async function getUser(actor: Actor, id: string) {
   return u;
 }
 
-async function validateUser(raw: unknown, excludeId?: string) {
+async function validateUser(raw: unknown, excludeId?: string, opts: { newFirm?: boolean } = {}) {
   const parsed = userInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError("Bitte Eingaben prüfen.", zodFieldErrors(parsed.error));
   const d = parsed.data;
   const isBroker = BROKER_ROLES.includes(d.role);
-  if (isBroker && !d.brokerFirmId) throw new ValidationError("Bitte Eingaben prüfen.", { brokerFirmId: "Für Broker-Rollen ist eine Brokerfirma erforderlich" });
+  if (opts.newFirm) {
+    if (!isBroker) throw new ValidationError("Bitte Eingaben prüfen.", { brokerFirmId: "Eine neue Brokerfirma ist nur für Broker-Rollen möglich" });
+    d.brokerFirmId = null;
+  } else if (isBroker && !d.brokerFirmId) throw new ValidationError("Bitte Eingaben prüfen.", { brokerFirmId: "Für Broker-Rollen ist eine Brokerfirma erforderlich" });
   if (!isBroker) d.brokerFirmId = null;
   if (d.brokerFirmId) {
     const [b] = await db.select({ id: brokerFirms.id, active: brokerFirms.active }).from(brokerFirms).where(eq(brokerFirms.id, d.brokerFirmId));
@@ -121,32 +124,61 @@ async function validateUser(raw: unknown, excludeId?: string) {
   return d;
 }
 
-export async function createUser(actor: Actor, raw: unknown, password: string) {
-  assertCan(actor, "users.manage");
-  const d = await validateUser(raw);
-  const problem = passwordProblems(password);
-  if (problem) throw new ValidationError("Bitte Eingaben prüfen.", { password: problem });
-  const [u] = await db
-    .insert(users)
-    .values({ ...d, brokerFirmId: d.brokerFirmId ?? null, passwordHash: await hashPassword(password), passwordChangedAt: new Date() })
-    .returning({ id: users.id });
-  await logActivity({ actor, action: "user.create", entityType: "user", entityId: u.id, summary: `Benutzer ${d.firstName} ${d.lastName} (${d.role}) erstellt` });
-  return u.id;
+/** Validates the name of a broker firm that is created together with a user. */
+async function validateNewFirmName(actor: Actor, name: string | null | undefined) {
+  assertCan(actor, "brokers.manage");
+  const n = (name ?? "").trim();
+  if (n.length < 2 || n.length > 200) throw new ValidationError("Bitte Eingaben prüfen.", { newBrokerName: "Bitte den Namen der neuen Brokerfirma angeben" });
+  const [dupe] = await db.select({ id: brokerFirms.id }).from(brokerFirms).where(sql`lower(${brokerFirms.name}) = ${n.toLowerCase()}`);
+  if (dupe) throw new ValidationError("Bitte Eingaben prüfen.", { newBrokerName: "Diese Brokerfirma existiert bereits, bitte in der Liste auswählen" });
+  return n;
 }
 
-export async function updateUser(actor: Actor, id: string, raw: unknown) {
+/**
+ * Creates a user. With `newBrokerName` a new broker firm is created in the same transaction,
+ * so a failed user creation never leaves an orphaned firm behind.
+ */
+export async function createUser(actor: Actor, raw: unknown, password: string, newBrokerName?: string | null) {
+  assertCan(actor, "users.manage");
+  const withFirm = newBrokerName !== undefined && newBrokerName !== null;
+  const firmName = withFirm ? await validateNewFirmName(actor, newBrokerName) : null;
+  const d = await validateUser(raw, undefined, { newFirm: withFirm });
+  const problem = passwordProblems(password);
+  if (problem) throw new ValidationError("Bitte Eingaben prüfen.", { password: problem });
+  const passwordHash = await hashPassword(password);
+  const { userId, firmId } = await db.transaction(async (tx) => {
+    let firmId = d.brokerFirmId ?? null;
+    if (firmName) [{ id: firmId }] = await tx.insert(brokerFirms).values({ name: firmName }).returning({ id: brokerFirms.id });
+    const [u] = await tx.insert(users).values({ ...d, brokerFirmId: firmId, passwordHash, passwordChangedAt: new Date() }).returning({ id: users.id });
+    return { userId: u.id, firmId };
+  });
+  if (firmName && firmId) await logActivity({ actor, action: "broker.create", entityType: "broker_firm", entityId: firmId, summary: `Brokerfirma ${firmName} erstellt` });
+  await logActivity({ actor, action: "user.create", entityType: "user", entityId: userId, summary: `Benutzer ${d.firstName} ${d.lastName} (${d.role}) erstellt` });
+  return userId;
+}
+
+export async function updateUser(actor: Actor, id: string, raw: unknown, newBrokerName?: string | null) {
   assertCan(actor, "users.manage");
   const before = await getUser(actor, id);
-  const d = await validateUser(raw, id);
+  const withFirm = newBrokerName !== undefined && newBrokerName !== null;
+  const firmName = withFirm ? await validateNewFirmName(actor, newBrokerName) : null;
+  const d = await validateUser(raw, id, { newFirm: withFirm });
   if (id === actor.id && d.role !== before.role) throw new ValidationError("Sie können Ihre eigene Rolle nicht ändern.");
   if (before.role !== d.role || before.brokerFirmId !== d.brokerFirmId) {
     // Advisors with customers keep customers bound to their firm – prevent silent cross-firm moves.
     const [{ n }] = await db.select({ n: count() }).from(customers).where(and(eq(customers.advisorId, id), isNull(customers.deletedAt)));
-    if (n > 0 && before.brokerFirmId !== d.brokerFirmId) {
+    if (n > 0 && (before.brokerFirmId !== d.brokerFirmId || withFirm)) {
       throw new ValidationError(`Der Benutzer betreut ${n} Kunden. Bitte die Kunden zuerst einem anderen Berater zuweisen, bevor die Brokerfirma geändert wird.`);
     }
   }
-  await db.update(users).set({ ...d, brokerFirmId: d.brokerFirmId ?? null, updatedAt: new Date() }).where(eq(users.id, id));
+  const firmId = await db.transaction(async (tx) => {
+    let firmId = d.brokerFirmId ?? null;
+    if (firmName) [{ id: firmId }] = await tx.insert(brokerFirms).values({ name: firmName }).returning({ id: brokerFirms.id });
+    await tx.update(users).set({ ...d, brokerFirmId: firmId, updatedAt: new Date() }).where(eq(users.id, id));
+    return firmId;
+  });
+  if (firmName && firmId) await logActivity({ actor, action: "broker.create", entityType: "broker_firm", entityId: firmId, summary: `Brokerfirma ${firmName} erstellt` });
+  d.brokerFirmId = firmId;
   if (before.role !== d.role) await destroyAllSessions(id);
   await logActivity({ actor, action: "user.update", entityType: "user", entityId: id, summary: `Benutzer ${d.firstName} ${d.lastName} bearbeitet`, changes: diff(before as Record<string, unknown>, d) });
 }
@@ -211,7 +243,14 @@ export async function listAdvisorOptions(actor: Actor) {
   if (actor.role === "broker_gl") conds.push(eq(users.brokerFirmId, actor.brokerFirmId ?? "00000000-0000-0000-0000-000000000000"));
   else if (!["pensora_gl", "pensora_backoffice"].includes(actor.role)) conds.push(eq(users.id, actor.id));
   return db
-    .select({ id: users.id, name: sql<string>`${users.lastName} || ' ' || ${users.firstName}`, brokerFirmId: users.brokerFirmId, role: users.role, status: users.status })
+    .select({
+      id: users.id,
+      name: sql<string>`${users.lastName} || ' ' || ${users.firstName}`,
+      firmName: sql<string>`coalesce((select b.name from ${brokerFirms} b where b.id = ${users.brokerFirmId}), 'Pensora')`,
+      brokerFirmId: users.brokerFirmId,
+      role: users.role,
+      status: users.status,
+    })
     .from(users)
     .where(and(...conds))
     .orderBy(asc(users.lastName));

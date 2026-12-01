@@ -108,6 +108,8 @@ async function main() {
   const link = (await adv.textContent("div.font-mono"))!.trim();
   check(link.includes("/erfassung/"), "Erfassungslink erstellt und per SMS (Dev-Log) gesendet");
   await shot(adv, "03-antrag-entwurf");
+  await adv.goto(`${BASE}/kunden?status=link_versendet`);
+  check(await adv.isVisible(`a[href="/kunden/${customerId}"]`), "Kundenstatus „Link versendet“ gesetzt, Filter greift");
 
   // 3) Customer captures ID + signature on mobile
   const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "de-CH" });
@@ -195,13 +197,12 @@ async function main() {
     await gl.goto(`${BASE}/portfolio/${customerId}`);
     await confirmDialog(gl, "Ins Portfolio aufnehmen", "Aufnehmen");
     await gl.waitForTimeout(800);
-    await gl.goto(`${BASE}/portfolio/${customerId}?tab=stiftungen`);
+    await gl.goto(`${BASE}/portfolio/${customerId}`);
     await gl.click('button:has-text("Stiftung hinzufügen")');
     await gl.selectOption('select[name="foundationId"]', { label: "Demo Freizügigkeitsstiftung A" });
     await gl.click('button:has-text("Speichern")');
-    await gl.waitForSelector('td:has-text("Demo Freizügigkeitsstiftung A")');
-    await gl.goto(`${BASE}/portfolio/${customerId}?tab=transaktionen`);
-    await gl.click('button:has-text("Neue Transaktion")');
+    await gl.waitForSelector('section :text("Demo Freizügigkeitsstiftung A")');
+    await gl.click('button:has-text("Neuer Geldeingang")');
     await gl.selectOption('select[name="foundationId"]', { label: "Demo Freizügigkeitsstiftung A" });
     await gl.fill('input[name="amount"]', "35'000.00");
     await gl.fill('input[name="receivedOn"]', "2026-11-20");
@@ -210,9 +211,33 @@ async function main() {
     await gl.goto(`${BASE}/portfolio/${customerId}`);
     check(await gl.isVisible("text=CHF 35’000.00") || await gl.isVisible("text=CHF 35'000.00"), "Portfolio-Gesamtbetrag aus Transaktion berechnet");
     await shot(gl, "10-portfolio-detail");
-    const ro = await adv.goto(`${BASE}/portfolio/${customerId}?tab=transaktionen`);
-    check(ro?.status() === 200 && !(await adv.isVisible('button:has-text("Neue Transaktion")')), "Berater: Portfolio nur lesend");
+    const ro = await adv.goto(`${BASE}/portfolio/${customerId}`);
+    check(ro?.status() === 200 && !(await adv.isVisible('button:has-text("Neuer Geldeingang")')), "Berater: Portfolio nur lesend");
+    await adv.goto(`${BASE}/portfolio`);
+    check(!(await adv.isVisible("text=Eingegangene Gelder (Filter)")), "Berater: kein Gesamtbetrag über alle Kunden");
+    await gl.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);
+    check(await gl.isVisible(`a[href="/kunden/${customerId}"]`), "Kundenstatus „Rückmeldung erhalten“ nach Kontoeröffnung, Filter greift");
+    await gl.goto(`${BASE}/kunden/${customerId}`);
+    check(await gl.isVisible("text=Vollmacht inkl. ID und Unterschrift (PDF)"), "GL: Vollmacht-PDF in der Kundenakte herunterladbar");
+    const pdfHref = await gl.getAttribute('a:has-text("Vollmacht inkl. ID und Unterschrift")', "href");
+    const pdfRes = await gl.request.get(BASE + pdfHref);
+    check(pdfRes.status() === 200 && (await pdfRes.body()).subarray(0, 4).toString() === "%PDF", "GL: Download liefert das PDF");
   }
+  // new broker firm directly in the user form
+  await gl.goto(`${BASE}/mitarbeiter/neu`);
+  const stamp = Date.now().toString().slice(-6);
+  await gl.fill('input[name="firstName"]', "Nina");
+  await gl.fill('input[name="lastName"]', "Neufirma" + stamp);
+  await gl.fill('input[name="email"]', `nina${stamp}@gamma.example.ch`);
+  await gl.fill('input[name="phone"]', `+4179111${stamp.slice(0, 4)}`);
+  await gl.selectOption('select[name="role"]', "broker_gl");
+  await gl.selectOption('select[name="brokerFirmId"]', "__neu");
+  await gl.fill('input[name="newBrokerName"]', "Demo Broker Gamma " + stamp);
+  await gl.fill('input[name="password"]', "Demo-Passwort-2026!");
+  await gl.click('button:has-text("Benutzer erstellen")');
+  await gl.waitForURL("**/mitarbeiter/*?neu=1");
+  await gl.goto(`${BASE}/mitarbeiter/broker`);
+  check(await gl.isVisible(`text=Demo Broker Gamma ${stamp}`), "Neue Brokerfirma beim Benutzer anlegen");
   await gl.goto(`${BASE}/einstellungen/rollen`);
   await shot(gl, "11-rollen");
   await browser.close();
