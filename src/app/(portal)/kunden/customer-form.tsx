@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { ButtonLink, Field, Input, Select } from "@/components/ui";
 import type { ActionState } from "@/lib/action-state";
-import { formatAhv, isValidAhv } from "@/lib/ahv";
+import { formatAhv, formatAhvInput, isValidAhv } from "@/lib/ahv";
 
 type C = { id?: string; firstName: string; lastName: string; birthDate: string; ahvNumber: string; street: string; postalCode: string; city: string; phone: string; email: string };
 
@@ -39,10 +39,9 @@ export function CustomerForm({
                   <Input
                     name="ahvNumber"
                     value={ahv}
-                    onChange={(e) => {
-                      const d = e.target.value.replace(/\D/g, "").slice(0, 13);
-                      setAhv(d.length >= 3 ? [d.slice(0, 3), d.slice(3, 7), d.slice(7, 11), d.slice(11)].filter(Boolean).join(".") : d);
-                    }}
+                    onChange={(e) => setAhv(formatAhvInput(e.target.value, ahv))}
+                    placeholder="756.1234.5678.97"
+                    maxLength={16}
                     inputMode="numeric"
                     required
                     aria-invalid={ahv.replace(/\D/g, "").length === 13 && !ahvOk}

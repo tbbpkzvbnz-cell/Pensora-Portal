@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAhv, isValidAhv, maskAhv } from "@/lib/ahv";
+import { formatAhv, formatAhvInput, isValidAhv, maskAhv } from "@/lib/ahv";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { toCsv } from "@/lib/csv";
 
@@ -15,6 +15,13 @@ describe("AHV", () => {
     expect(isValidAhv("7561234567890")).toBe(false);
     expect(isValidAhv("7571234567897")).toBe(false);
     expect(isValidAhv("756123456789")).toBe(false);
+  });
+  it("inserts dots automatically while typing", () => {
+    expect(formatAhvInput("756", "75")).toBe("756.");
+    expect(formatAhvInput("756.1234", "756.123")).toBe("756.1234.");
+    expect(formatAhvInput("7561234567897", "")).toBe("756.1234.5678.97");
+    expect(formatAhvInput("756.", "756.1")).toBe("756");
+    expect(formatAhvInput("756.1234.5678.979", "756.1234.5678.97")).toBe("756.1234.5678.97");
   });
   it("formats and masks", () => {
     expect(formatAhv(AHV)).toBe("756.1234.5678.97");

@@ -26,3 +26,17 @@ export function maskAhv(input: string): string {
   if (d.length !== 13) return "•••";
   return `756.••••.••••.${d.slice(11)}`;
 }
+
+/**
+ * Live formatting while typing: inserts the dots automatically (756.1234.5678.97).
+ * When the user types forward and a block is complete, the next dot is added right away;
+ * when deleting, a trailing dot is dropped so Backspace works naturally.
+ */
+export function formatAhvInput(raw: string, previous = ""): string {
+  const d = raw.replace(/\D/g, "").slice(0, 13);
+  const parts = [d.slice(0, 3), d.slice(3, 7), d.slice(7, 11), d.slice(11)].filter(Boolean);
+  let out = parts.join(".");
+  const typingForward = raw.length > previous.length;
+  if (typingForward && [3, 7, 11].includes(d.length)) out += ".";
+  return out;
+}
