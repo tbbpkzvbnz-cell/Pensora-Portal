@@ -63,6 +63,8 @@ export type CustomerFilter = {
   status?: string;
   /** Bearbeitungsstand (review status of the latest application) */
   review?: string;
+  /** Kontoeröffnung (Pensora GL): "eroeffnet" = an application has outcome "Konto eröffnet", "offen" = none has. */
+  account?: string;
   sort?: string;
   dir?: string;
   page?: number;
@@ -96,6 +98,10 @@ function filterConds(actor: Actor, f: CustomerFilter): SQL[] {
   }
   if (f.review && f.review in REVIEW_STATUS_LABELS) {
     conds.push(sql`(select a.review_status from ${applications} a where a.id = ${latestApp}) = ${f.review as ReviewStatus}`);
+  }
+  if (actor.role === "pensora_gl" && (f.account === "eroeffnet" || f.account === "offen")) {
+    const opened = sql`exists (select 1 from ${applications} a where a.customer_id = ${customers.id} and a.outcome_status = 'konto_eroeffnet')`;
+    conds.push(f.account === "eroeffnet" ? opened : sql`not ${opened}`);
   }
   return conds;
 }

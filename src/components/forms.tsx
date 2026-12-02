@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import clsx from "clsx";
 import type { ActionState } from "@/lib/action-state";
-import { btn } from "./ui";
+import { btn, inputCls } from "./ui";
 
 export function SubmitButton({ children, variant = "primary", className, pendingText }: { children: ReactNode; variant?: keyof typeof btn; className?: string; pendingText?: string }) {
   const { pending } = useFormStatus();
@@ -103,5 +103,22 @@ export function ConfirmAction({
         </form>
       </dialog>
     </>
+  );
+}
+
+/** Select that submits its form as soon as the value changes (results update without "Filtern"). */
+export function AutoSubmitSelect({ children, className, ...props }: ComponentProps<"select">) {
+  return (
+    <select
+      {...props}
+      className={clsx(inputCls, className)}
+      onChange={(e) => {
+        // A changed filter always starts at page 1.
+        e.currentTarget.form?.querySelector<HTMLInputElement>('input[name="page"]')?.remove();
+        e.currentTarget.form?.requestSubmit();
+      }}
+    >
+      {children}
+    </select>
   );
 }

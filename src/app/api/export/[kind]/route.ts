@@ -21,7 +21,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/export/[kind
   try {
     let rows: (string | number | null | undefined)[][];
     if (kind === "kunden") {
-      const r = await listCustomers(actor, { q: g("q"), brokerFirmId: g("broker"), advisorId: g("advisor"), status: g("status"), sort: g("sort"), dir: g("dir"), pageSize: MAX });
+      const r = await listCustomers(actor, { q: g("q"), brokerFirmId: g("broker"), advisorId: g("advisor"), status: g("status"), account: g("konto"), sort: g("sort"), dir: g("dir"), pageSize: MAX });
       rows = [["Nachname", "Vorname", "Geburtsdatum", "Telefon", "E-Mail", "Wohnort", "Berater", "Brokerfirma", "Erfasst", "Kundenstatus", "Antragsstatus", "Dokumente vollständig"]];
       for (const c of r.rows) {
         const st = c.outcomeStatus ? OUTCOME_STATUS_LABELS[c.outcomeStatus as keyof typeof OUTCOME_STATUS_LABELS] : c.reviewStatus ? REVIEW_STATUS_LABELS[c.reviewStatus as keyof typeof REVIEW_STATUS_LABELS] : "";

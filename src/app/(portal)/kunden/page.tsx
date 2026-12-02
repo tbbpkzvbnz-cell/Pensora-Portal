@@ -12,6 +12,7 @@ import { INTAKE_STATUS_LABELS, REVIEW_STATUS_LABELS } from "@/lib/labels";
 import { ageFrom, formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { DeleteCustomerButton } from "./delete-customer";
+import { AutoSubmitSelect } from "@/components/forms";
 
 export const metadata: Metadata = { title: "Kunden" };
 
@@ -25,6 +26,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
     advisorId: actor.role === "broker_advisor" || actor.role === "pensora_advisor" ? undefined : sp1(sp, "advisor"),
     status: sp1(sp, "status"),
     review: isGl ? sp1(sp, "bearbeitung") : undefined,
+    account: actor.role === "pensora_gl" ? sp1(sp, "konto") : undefined,
     sort: sp1(sp, "sort") || "erfasst",
     dir: sp1(sp, "dir") || "desc",
     page: Number(sp1(sp, "page")) || 1,
@@ -75,6 +77,13 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
             <option value="">Alle Bearbeitungsstände</option>
             {Object.entries(REVIEW_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
+        )}
+        {actor.role === "pensora_gl" && (
+          <AutoSubmitSelect name="konto" defaultValue={f.account} aria-label="Kontoeröffnung">
+            <option value="">Kontoeröffnung: alle</option>
+            <option value="offen">Konto noch nicht eröffnet</option>
+            <option value="eroeffnet">Konto eröffnet</option>
+          </AutoSubmitSelect>
         )}
         <div className="flex gap-2">
           <Select name="status" defaultValue={f.status} aria-label="Kundenstatus">

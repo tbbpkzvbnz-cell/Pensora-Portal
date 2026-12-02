@@ -248,6 +248,15 @@ async function main() {
     await shot(gl, "12-dashboard-auswertung");
     await gl.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);
     check(await gl.isVisible(`a[href="/kunden/${customerId}"]`), "Kundenstatus „Rückmeldung erhalten“ nach Kontoeröffnung, Filter greift");
+    await gl.goto(`${BASE}/kunden?q=Fiktiv${suffix}`);
+    await gl.selectOption('select[name="konto"]', "eroeffnet");
+    await gl.waitForURL(/konto=eroeffnet/);
+    const openedHit = (await gl.isVisible(`a[href="/kunden/${customerId}"]`)) && gl.url().includes(`q=Fiktiv${suffix}`);
+    await gl.selectOption('select[name="konto"]', "offen");
+    await gl.waitForURL(/konto=offen/);
+    const notOpenedHit = await gl.isVisible(`a[href="/kunden/${customerId}"]`);
+    check(openedHit && !notOpenedHit, "GL: Filter Kontoeröffnung aktualisiert automatisch und ist mit der Suche kombinierbar");
+    check(!(await adv.goto(`${BASE}/kunden`).then(() => adv.isVisible('select[name="konto"]'))), "Berater: kein Filter Kontoeröffnung");
     await gl.goto(`${BASE}/kunden/${customerId}`);
     check(await gl.isVisible("text=Vollmacht inkl. ID und Unterschrift (PDF)"), "GL: Vollmacht-PDF in der Kundenakte herunterladbar");
     const pdfHref = await gl.getAttribute('a:has-text("Vollmacht inkl. ID und Unterschrift")', "href");
