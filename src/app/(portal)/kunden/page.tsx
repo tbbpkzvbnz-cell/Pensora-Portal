@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { can } from "@/server/authz";
+import { can, seesFinalOutcome } from "@/server/authz";
 import { listCustomers } from "@/server/services/customers";
 import { listBrokers } from "@/server/services/brokers";
 import { listAdvisorOptions } from "@/server/services/users";
@@ -88,7 +88,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/kunden
         <div className="flex gap-2">
           <Select name="status" defaultValue={f.status} aria-label="Kundenstatus">
             <option value="">Alle Kundenstatus</option>
-            {Object.entries(INTAKE_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(INTAKE_STATUS_LABELS).filter(([k]) => k !== "konto_eroeffnet" || seesFinalOutcome(actor)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
           <button className={btn.secondary}>Filtern</button>
         </div>

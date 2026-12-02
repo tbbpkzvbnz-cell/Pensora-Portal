@@ -232,7 +232,7 @@ export async function recordStatus(
 /* Advisor: start application, capture link                         */
 /* ---------------------------------------------------------------- */
 
-function snapshot(c: typeof customers.$inferSelect): FormSnapshot {
+function snapshot(c: Omit<typeof customers.$inferSelect, "intakeStatus">): FormSnapshot {
   return {
     lastName: c.lastName,
     firstName: c.firstName,

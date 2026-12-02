@@ -71,6 +71,18 @@ export type CustomerFilter = {
   pageSize?: number;
 };
 
+/** Customer has an application with the final outcome "Konto eröffnet". */
+const accountOpened = sql<boolean>`exists (select 1 from ${applications} a where a.customer_id = ${customers.id} and a.outcome_status = 'konto_eroeffnet')`;
+
+/**
+ * Overall customer status as shown to the actor. "Konto eröffnet" is derived from the applications
+ * (no stored value changes); the back office only follows cases up to "Rückmeldung erhalten".
+ */
+function intakeExpr(actor: Actor) {
+  if (!seesFinalOutcome(actor)) return sql<IntakeStatus>`${customers.intakeStatus}::text`;
+  return sql<IntakeStatus>`case when ${accountOpened} then 'konto_eroeffnet' else ${customers.intakeStatus}::text end`;
+}
+
 function filterConds(actor: Actor, f: CustomerFilter): SQL[] {
   const conds: SQL[] = [customerScope(actor)];
   if (f.q) {
@@ -93,15 +105,14 @@ function filterConds(actor: Actor, f: CustomerFilter): SQL[] {
   if (f.brokerFirmId === "pensora") conds.push(isNull(customers.brokerFirmId));
   else if (f.brokerFirmId) conds.push(eq(customers.brokerFirmId, f.brokerFirmId));
   if (f.advisorId) conds.push(eq(customers.advisorId, f.advisorId));
-  if (f.status && f.status in INTAKE_STATUS_LABELS) {
-    conds.push(eq(customers.intakeStatus, f.status as IntakeStatus));
+  if (f.status && f.status in INTAKE_STATUS_LABELS && (f.status !== "konto_eroeffnet" || seesFinalOutcome(actor))) {
+    conds.push(sql`${intakeExpr(actor)} = ${f.status}`);
   }
   if (f.review && f.review in REVIEW_STATUS_LABELS) {
     conds.push(sql`(select a.review_status from ${applications} a where a.id = ${latestApp}) = ${f.review as ReviewStatus}`);
   }
   if (actor.role === "pensora_gl" && (f.account === "eroeffnet" || f.account === "offen")) {
-    const opened = sql`exists (select 1 from ${applications} a where a.customer_id = ${customers.id} and a.outcome_status = 'konto_eroeffnet')`;
-    conds.push(f.account === "eroeffnet" ? opened : sql`not ${opened}`);
+    conds.push(f.account === "eroeffnet" ? accountOpened : sql`not ${accountOpened}`);
   }
   return conds;
 }
@@ -125,7 +136,7 @@ export async function listCustomers(actor: Actor, f: CustomerFilter = {}) {
         phone: customers.phone,
         email: customers.email,
         city: customers.city,
-        intakeStatus: customers.intakeStatus,
+        intakeStatus: intakeExpr(actor),
         createdAt: customers.createdAt,
         advisorId: customers.advisorId,
         advisorName: advisor.name,
@@ -154,13 +165,14 @@ export async function getCustomer(actor: Actor, id: string) {
   const advisor = db.$with("adv").as(db.select({ id: users.id, name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`.as("adv_name"), phone: users.phone, email: users.email }).from(users));
   const [c] = await db
     .with(advisor)
-    .select({ customer: customers, advisorName: advisor.name, advisorEmail: advisor.email, advisorPhone: advisor.phone, brokerName: brokerFirms.name, ...docFlags() })
+    .select({ customer: customers, intake: intakeExpr(actor), advisorName: advisor.name, advisorEmail: advisor.email, advisorPhone: advisor.phone, brokerName: brokerFirms.name, ...docFlags() })
     .from(customers)
     .leftJoin(advisor, eq(advisor.id, customers.advisorId))
     .leftJoin(brokerFirms, eq(brokerFirms.id, customers.brokerFirmId))
     .where(and(eq(customers.id, id), customerScope(actor)));
   if (!c) throw new NotFoundError();
-  return c;
+  const { intake, ...rest } = c;
+  return { ...rest, customer: { ...rest.customer, intakeStatus: intake } };
 }
 
 /** Throws NotFound when the customer is outside the actor's scope. */

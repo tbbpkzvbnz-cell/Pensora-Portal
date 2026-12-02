@@ -5,10 +5,12 @@ export const INTAKE_STATUS_LABELS = {
   link_versendet: "Link versendet",
   antrag_eingereicht: "Antrag eingereicht",
   rueckmeldung_erhalten: "Rückmeldung erhalten",
+  /** Derived (not stored): an application of the customer has the outcome "Konto eröffnet". Hidden from the back office. */
+  konto_eroeffnet: "Konto eröffnet",
 } as const;
 
 /** Intake markers that mean the case is already with Pensora (master data locked for advisors). */
-export const SUBMITTED_INTAKE: readonly string[] = ["antrag_eingereicht", "rueckmeldung_erhalten"];
+export const SUBMITTED_INTAKE: readonly string[] = ["antrag_eingereicht", "rueckmeldung_erhalten", "konto_eroeffnet"];
 
 export const REVIEW_STATUS_LABELS = {
   neu_eingegangen: "Neu eingegangen",

@@ -246,8 +246,12 @@ async function main() {
     await gl.goto(`${BASE}/dashboard?jahr=2026&monat=11`);
     check(await gl.isVisible("text=Auswertung nach Zeitraum") && (await gl.isVisible("text=Eingegangene Gelder · November 2026")), "GL-Dashboard: Auswertung nach Monat und Jahr");
     await shot(gl, "12-dashboard-auswertung");
+    await gl.goto(`${BASE}/kunden?status=konto_eroeffnet`);
+    const glOpened = (await gl.isVisible(`a[href="/kunden/${customerId}"]`)) && (await gl.isVisible('td span:has-text("Konto eröffnet")'));
     await gl.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);
-    check(await gl.isVisible(`a[href="/kunden/${customerId}"]`), "Kundenstatus „Rückmeldung erhalten“ nach Kontoeröffnung, Filter greift");
+    check(glOpened && !(await gl.isVisible(`a[href="/kunden/${customerId}"]`)), "Kundenstatus „Konto eröffnet“ nach Kontoeröffnung, Filter greift");
+    await bo.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);
+    check((await bo.isVisible(`a[href="/kunden/${customerId}"]`)) && !(await bo.isVisible('td span:has-text("Konto eröffnet")')), "Backoffice: Kundenstatus bleibt „Rückmeldung erhalten“");
     await gl.goto(`${BASE}/kunden?q=Fiktiv${suffix}`);
     await gl.selectOption('select[name="konto"]', "eroeffnet");
     await gl.waitForURL(/konto=eroeffnet/);
