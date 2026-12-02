@@ -204,9 +204,12 @@ export const customers = pgTable("customers", {
   createdBy: uuid("created_by").notNull().references(() => users.id),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  /** Set when the customer was deleted but has to be kept (locked) because of retention duties. */
   deletedAt: ts("deleted_at"),
+  deletedBy: uuid("deleted_by").references(() => users.id),
+  deletionReason: text("deletion_reason"),
 }, (t) => [
-  uniqueIndex("customers_ahv_uq").on(t.ahvNumber),
+  uniqueIndex("customers_ahv_uq").on(t.ahvNumber).where(sql`${t.deletedAt} is null`),
   index("customers_advisor_idx").on(t.advisorId),
   index("customers_broker_idx").on(t.brokerFirmId),
   index("customers_name_idx").on(sql`lower(${t.lastName})`, sql`lower(${t.firstName})`),

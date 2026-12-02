@@ -71,7 +71,8 @@ export async function dashboardData(actor: Actor) {
 
   let backoffice: { newIn: number; inReview: number; ready: number; transmitted: number; responses30: number } | null = null;
   if (actor.permissions.has("review.access")) {
-    const q = async (st: string[]) => n((await db.select({ c: count() }).from(applications).where(inArray(applications.reviewStatus, st as never)))[0].c);
+    const q = async (st: string[]) =>
+      n((await db.select({ c: count() }).from(applications).innerJoin(customers, eq(customers.id, applications.customerId)).where(and(isNull(customers.deletedAt), inArray(applications.reviewStatus, st as never))))[0].c);
     backoffice = {
       newIn: await q(["neu_eingegangen"]),
       inReview: await q(["in_pruefung", "unterlagen_unvollstaendig", "rueckfrage_erforderlich"]),
@@ -86,6 +87,7 @@ export async function dashboardData(actor: Actor) {
         .from(responseDocuments)
         .innerJoin(applications, eq(applications.id, responseDocuments.applicationId))
         .innerJoin(customers, eq(customers.id, applications.customerId))
+        .where(isNull(customers.deletedAt))
         .orderBy(desc(responseDocuments.createdAt))
         .limit(5)
     : [];
@@ -94,7 +96,7 @@ export async function dashboardData(actor: Actor) {
       ? n((await db.select({ c: count() }).from(users).where(and(eq(users.brokerFirmId, actor.brokerFirmId), isNull(users.deletedAt), eq(users.role, "broker_advisor"))))[0].c)
       : null;
   const docsToReview = actor.permissions.has("review.access")
-    ? n((await db.select({ c: count() }).from(documents).innerJoin(applications, eq(applications.id, documents.applicationId)).where(and(eq(applications.reviewStatus, "neu_eingegangen"), isNull(documents.supersededAt), isNotNull(documents.applicationId))))[0].c)
+    ? n((await db.select({ c: count() }).from(documents).innerJoin(applications, eq(applications.id, documents.applicationId)).innerJoin(customers, eq(customers.id, applications.customerId)).where(and(isNull(customers.deletedAt), eq(applications.reviewStatus, "neu_eingegangen"), isNull(documents.supersededAt), isNotNull(documents.applicationId))))[0].c)
     : 0;
   return { ...base, recentActivity, recentStatus, money, byBroker, byAdvisor, backoffice, recentResponses, advisorCount, docsToReview };
 }

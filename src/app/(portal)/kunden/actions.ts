@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
 import { actorOrThrow } from "@/server/auth/session";
 import { run, str } from "@/server/action-utils";
-import { createCustomer, reassignCustomer, updateCustomer } from "@/server/services/customers";
+import { createCustomer, customerDeletionCheck, deleteCustomer, reassignCustomer, restoreCustomer, updateCustomer } from "@/server/services/customers";
 import { addNote, editNote } from "@/server/services/notes";
 import { uploadCustomerDocument } from "@/server/services/documents";
 import { ValidationError } from "@/server/services/users";
@@ -80,4 +80,36 @@ export async function uploadDocumentAction(_: ActionState, fd: FormData): Promis
     revalidatePath(`/kunden/${str(fd, "customerId")}`);
     return { success: "Dokument hochgeladen." };
   });
+}
+
+export type DeletionCheckResult = { mode: "delete" | "lock"; reasons: string[]; openProcess: boolean } | { error: string };
+
+/** Called when the delete dialog opens: what would happen with this customer? */
+export async function checkCustomerDeletionAction(customerId: string): Promise<DeletionCheckResult> {
+  try {
+    const actor = await actorOrThrow("customers.delete");
+    return await customerDeletionCheck(actor, customerId);
+  } catch {
+    return { error: "Die Prüfung ist fehlgeschlagen oder Sie haben keine Berechtigung." };
+  }
+}
+
+export async function deleteCustomerAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  let mode = "";
+  const res = await run(fd, async () => {
+    const actor = await actorOrThrow("customers.delete");
+    mode = await deleteCustomer(actor, str(fd, "id"), { confirmName: str(fd, "confirmName"), reason: str(fd, "reason") });
+  });
+  if (res?.error) return res;
+  revalidatePath("/kunden");
+  redirect(`/kunden?geloescht=${mode === "lock" ? "gesperrt" : "ja"}`);
+}
+
+export async function restoreCustomerAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const res = await run(fd, async () => {
+    const actor = await actorOrThrow("customers.delete");
+    await restoreCustomer(actor, str(fd, "id"));
+  });
+  if (!res?.error) revalidatePath("/kunden/gesperrt");
+  return res?.error ? res : { success: "Kunde wiederhergestellt." };
 }

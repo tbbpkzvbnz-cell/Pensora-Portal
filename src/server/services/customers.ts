@@ -1,9 +1,11 @@
 import "server-only";
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Tx } from "../db";
 import { applications, brokerFirms, captureLinks, customers, documents, responseDocuments, users } from "../db/schema";
 import { ADVISOR_ROLES, assertCan, AuthzError, can, customerScope, NotFoundError, seesFinalOutcome, type Actor } from "../authz";
+import { ROLE_SCOPE } from "../authz/permissions";
+import { deleteStored } from "../integrations/storage";
 import { diff, logActivity } from "../audit";
 import { ValidationError, zodFieldErrors } from "./users";
 import { isValidAhv, normalizeAhv } from "@/lib/ahv";
@@ -176,7 +178,7 @@ async function resolveAdvisor(actor: Actor, advisorId: string | null | undefined
 }
 
 async function assertNoDuplicate(ahv: string, excludeId?: string) {
-  const [dupe] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.ahvNumber, ahv), excludeId ? sql`${customers.id} <> ${excludeId}` : undefined));
+  const [dupe] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.ahvNumber, ahv), isNull(customers.deletedAt), excludeId ? sql`${customers.id} <> ${excludeId}` : undefined));
   if (dupe) {
     // Do not disclose who owns the existing record (see open question #6).
     throw new ValidationError("Ein Kunde mit dieser AHV-Nummer ist bereits im System erfasst. Bitte wenden Sie sich an Pensora.", { ahvNumber: "Bereits erfasst" });
@@ -279,4 +281,158 @@ export async function recomputeIntakeStatus(customerId: string, tx: Tx | typeof 
   if (next !== c.s) {
     await tx.update(customers).set({ intakeStatus: next, updatedAt: new Date() }).where(eq(customers.id, customerId));
   }
+}
+
+/* ----------------------------- deletion ----------------------------- */
+
+/** Retention period for business records (Art. 958f OR: 10 years). */
+const RETENTION_YEARS = 10;
+
+export type DeletionCheck = {
+  /** "delete": nothing business-relevant, the customer is removed completely. "lock": must be kept, is locked and hidden. */
+  mode: "delete" | "lock";
+  reasons: string[];
+  /** Running process that would also disappear from all lists. */
+  openProcess: boolean;
+};
+
+/**
+ * Checks what a deletion would mean for this customer. Business-relevant (→ lock instead of delete):
+ * an application handed over to Pensora (signed authority form), submissions to the Zentralstelle,
+ * responses, or a portfolio with foundations, transactions or transfer orders.
+ */
+export async function customerDeletionCheck(actor: Actor, id: string, tx: Tx | typeof db = db): Promise<DeletionCheck> {
+  assertCan(actor, "customers.delete");
+  await assertCustomerAccess(actor, id);
+  const r = [
+    ...(await tx.execute<{ submitted: number; drafts: number; subs: number; resp: number; pf: number; tx: number; orders: number; open: number }>(sql`
+      select
+        (select count(*) from applications a where a.customer_id = ${id} and a.phase = 'eingereicht')::int as submitted,
+        (select count(*) from applications a where a.customer_id = ${id} and a.phase = 'entwurf')::int as drafts,
+        (select count(*) from submissions s join applications a on a.id = s.application_id where a.customer_id = ${id})::int as subs,
+        (select count(*) from response_documents r join applications a on a.id = r.application_id where a.customer_id = ${id})::int as resp,
+        (select count(*) from portfolio_foundations pf join portfolios p on p.id = pf.portfolio_id where p.customer_id = ${id})::int as pf,
+        (select count(*) from transactions t join portfolios p on p.id = t.portfolio_id where p.customer_id = ${id} and t.deleted_at is null)::int as tx,
+        (select count(*) from transfer_orders o join portfolios p on p.id = o.portfolio_id where p.customer_id = ${id})::int as orders,
+        (select count(*) from applications a where a.customer_id = ${id} and a.phase = 'eingereicht'
+           and (a.review_status <> 'uebermittelt' or a.outcome_status in ('warten_auf_antwort', 'rueckmeldung_erhalten')))::int as open
+    `)),
+  ][0];
+  const reasons: string[] = [];
+  if (r.submitted) reasons.push(`${r.submitted} an Pensora übergebene Vollmacht(en)`);
+  if (r.subs) reasons.push(`${r.subs} Übermittlung(en) an die Zentralstelle`);
+  if (r.resp) reasons.push(`${r.resp} Antwort(en) der Zentralstelle`);
+  if (r.tx) reasons.push(`${r.tx} Transaktion(en) im Portfolio`);
+  if (r.orders) reasons.push(`${r.orders} Überweisungsauftrag/-aufträge`);
+  if (r.pf && !r.tx) reasons.push("Portfolio mit Stiftungen");
+  return { mode: reasons.length ? "lock" : "delete", reasons, openProcess: r.open > 0 || r.drafts > 0 };
+}
+
+const deleteInput = z.object({
+  confirmName: z.string().trim(),
+  reason: z.string().trim().max(500).optional().default(""),
+});
+
+/**
+ * Deletes a customer. Without business-relevant records the customer and all related data
+ * (draft applications, ID copies, signature, notes, capture links) are removed completely and
+ * personal data is removed from the activity log. Otherwise the customer is locked: hidden from
+ * every list, search, filter and work queue, data kept encrypted for the retention period.
+ */
+export async function deleteCustomer(actor: Actor, id: string, raw: unknown) {
+  assertCan(actor, "customers.delete");
+  const { customer: c } = await getCustomer(actor, id);
+  const p = deleteInput.safeParse(raw);
+  if (!p.success) throw new ValidationError("Bitte Eingaben prüfen.", zodFieldErrors(p.error));
+  const expected = `${c.firstName} ${c.lastName}`.trim().toLowerCase().replace(/\s+/g, " ");
+  if (p.data.confirmName.toLowerCase().replace(/\s+/g, " ") !== expected) {
+    throw new ValidationError("Zur Bestätigung bitte den vollständigen Namen des Kunden eintippen.", { confirmName: `Bitte „${c.firstName} ${c.lastName}“ eintippen` });
+  }
+  const result = await db.transaction(async (tx) => {
+    // Lock the row so concurrent processes (capture link, review) see a consistent state.
+    await tx.execute(sql`select id from customers where id = ${id} for update`);
+    const check = await customerDeletionCheck(actor, id, tx);
+    const appIds = (await tx.select({ id: applications.id }).from(applications).where(eq(applications.customerId, id))).map((a) => a.id);
+    // Any open capture link stops working immediately.
+    if (appIds.length) {
+      await tx.update(captureLinks).set({ status: "revoked", revokedAt: new Date() }).where(and(inArray(captureLinks.applicationId, appIds), eq(captureLinks.status, "active")));
+    }
+    if (check.mode === "lock") {
+      await tx.update(customers).set({ deletedAt: new Date(), deletedBy: actor.id, deletionReason: p.data.reason || null, updatedAt: new Date() }).where(eq(customers.id, id));
+      await logActivity(
+        { actor, action: "customer.lock", entityType: "customer", entityId: id, customerId: id, summary: `Kunde gelöscht und gesperrt (Aufbewahrungspflicht: ${check.reasons.join(", ")})${p.data.reason ? ` · Grund: ${p.data.reason}` : ""}` },
+        tx,
+      );
+      return { mode: "lock" as const, storageKeys: [] as string[] };
+    }
+    // Complete deletion (no business-relevant records).
+    const docs = await tx.select({ id: documents.id, key: documents.storageKey }).from(documents).where(eq(documents.customerId, id));
+    await tx.execute(sql`delete from note_revisions where note_id in (select id from notes where customer_id = ${id})`);
+    await tx.execute(sql`delete from notes where customer_id = ${id}`);
+    if (appIds.length) {
+      await tx.execute(sql`delete from capture_links where application_id in ${appIds}`);
+      await tx.execute(sql`delete from application_status_history where application_id in ${appIds}`);
+      await tx.execute(sql`update applications set pdf_document_id = null where id in ${appIds}`);
+    }
+    await tx.execute(sql`delete from documents where customer_id = ${id}`);
+    await tx.execute(sql`delete from applications where customer_id = ${id}`);
+    await tx.execute(sql`delete from portfolios where customer_id = ${id}`);
+    // Notifications pointing to the customer or its applications contain the name.
+    const links = [`/kunden/${id}`, ...appIds.flatMap((a) => [`/antraege/${a}`, `/pruefung/${a}`])];
+    await tx.execute(sql`delete from notifications where link in ${links}`);
+    // Activity log stays (traceability) but without personal data.
+    await tx.execute(sql`update activity_log set customer_id = null, changes = null, summary = '[Kundendaten gelöscht] ' || action where customer_id = ${id}`);
+    await tx.execute(sql`update activity_log set changes = null, summary = '[Kundendaten gelöscht] ' || action where entity_id = ${id} or entity_id in ${[id, ...appIds, ...docs.map((d) => d.id)]}`);
+    await tx.delete(customers).where(eq(customers.id, id));
+    await logActivity({ actor, action: "customer.delete", entityType: "customer", entityId: id, summary: `Kunde vollständig gelöscht (keine geschäftsrelevanten Vorgänge)${p.data.reason ? ` · Grund: ${p.data.reason}` : ""}` }, tx);
+    return { mode: "delete" as const, storageKeys: docs.map((d) => d.key) };
+  });
+  // Encrypted files are removed after the commit; a failure only leaves an unreadable orphan file.
+  for (const key of result.storageKeys) await deleteStored(key).catch(() => undefined);
+  return result.mode;
+}
+
+/** Locked customers (archive, Pensora GL). */
+export async function listLockedCustomers(actor: Actor) {
+  assertCan(actor, "customers.delete");
+  if (ROLE_SCOPE[actor.role] !== "all") throw new AuthzError();
+  const by = db.$with("by").as(db.select({ id: users.id, name: sql<string>`${users.firstName} || ' ' || ${users.lastName}`.as("by_name") }).from(users));
+  const rows = await db
+    .with(by)
+    .select({
+      id: customers.id,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      birthDate: customers.birthDate,
+      deletedAt: customers.deletedAt,
+      deletedByName: by.name,
+      reason: customers.deletionReason,
+      brokerName: brokerFirms.name,
+      lastBusiness: sql<string | null>`greatest(
+        (select max(a.updated_at) from applications a where a.customer_id = ${customers.id}),
+        (select max(t.created_at) from transactions t join portfolios p on p.id = t.portfolio_id where p.customer_id = ${customers.id}))`.mapWith(customers.deletedAt),
+    })
+    .from(customers)
+    .leftJoin(by, eq(by.id, customers.deletedBy))
+    .leftJoin(brokerFirms, eq(brokerFirms.id, customers.brokerFirmId))
+    .where(isNotNull(customers.deletedAt))
+    .orderBy(desc(customers.deletedAt));
+  return rows.map((r) => {
+    const base = r.lastBusiness ?? r.deletedAt!;
+    const until = new Date(base);
+    until.setFullYear(until.getFullYear() + RETENTION_YEARS);
+    return { ...r, retentionUntil: until };
+  });
+}
+
+/** Undo a lock (e.g. deleted by mistake). */
+export async function restoreCustomer(actor: Actor, id: string) {
+  assertCan(actor, "customers.delete");
+  if (ROLE_SCOPE[actor.role] !== "all" || !z.string().uuid().safeParse(id).success) throw new NotFoundError();
+  const [c] = await db.select().from(customers).where(and(eq(customers.id, id), isNotNull(customers.deletedAt)));
+  if (!c) throw new NotFoundError();
+  const [dupe] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.ahvNumber, c.ahvNumber), isNull(customers.deletedAt)));
+  if (dupe) throw new ValidationError("Mit dieser AHV-Nummer wurde inzwischen ein neuer Kunde erfasst. Wiederherstellen ist nicht möglich.");
+  await db.update(customers).set({ deletedAt: null, deletedBy: null, deletionReason: null, updatedAt: new Date() }).where(eq(customers.id, id));
+  await logActivity({ actor, action: "customer.restore", entityType: "customer", entityId: id, customerId: id, summary: `Gesperrter Kunde ${c.firstName} ${c.lastName} wiederhergestellt` });
 }

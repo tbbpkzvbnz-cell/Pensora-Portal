@@ -281,6 +281,61 @@ async function main() {
   await gl.waitForURL("**/mitarbeiter/*?neu=1");
   await gl.goto(`${BASE}/mitarbeiter/broker`);
   check(await gl.isVisible(`text=Demo Broker Gamma ${stamp}`), "Neue Brokerfirma beim Benutzer anlegen");
+  // 9) Delete customers: complete deletion without business records, lock with retention duty
+  {
+    const sfx = Date.now().toString().slice(-5);
+    const d = "756" + sfx + "4321";
+    let sm = 0;
+    for (let i = 0; i < 12; i++) sm += Number(d[i]) * (i % 2 === 0 ? 1 : 3);
+    await adv.goto(`${BASE}/kunden/neu`);
+    await adv.fill('input[name="firstName"]', "Lösch");
+    await adv.fill('input[name="lastName"]', `Testkunde${sfx}`);
+    await adv.fill('input[name="birthDate"]', "1980-01-01");
+    await adv.fill('input[name="ahvNumber"]', d + ((10 - (sm % 10)) % 10));
+    await adv.fill('input[name="street"]', "Testweg 2");
+    await adv.fill('input[name="postalCode"]', "8000");
+    await adv.fill('input[name="city"]', "Musterstadt");
+    await adv.fill('input[name="phone"]', `079 444 ${sfx.slice(0, 2)} ${sfx.slice(2, 4)}`);
+    await adv.fill('input[name="email"]', `del${sfx}@example.ch`);
+    await adv.click('button:has-text("Kunde erfassen")');
+    await adv.waitForURL("**/kunden/*?neu=1");
+    const delId = adv.url().split("/kunden/")[1].split("?")[0];
+    check(!(await adv.isVisible('button:has-text("Kunde löschen")')), "Berater: keine Löschfunktion (Rechtesystem)");
+    await gl.goto(`${BASE}/kunden?q=Testkunde${sfx}`);
+    await gl.click(`button[aria-label="Kunde Lösch Testkunde${sfx} löschen"]`);
+    await gl.waitForSelector("text=keine geschäftsrelevanten Vorgänge");
+    check(await gl.isDisabled('dialog[open] button:has-text("Endgültig löschen")'), "Löschen erst nach Eintippen des Namens möglich");
+    await gl.fill('dialog[open] input[name="confirmName"]', `Lösch Testkunde${sfx}`);
+    await gl.click('dialog[open] button:has-text("Endgültig löschen")');
+    await gl.waitForURL("**/kunden?geloescht=ja");
+    await gl.goto(`${BASE}/suche?q=Testkunde${sfx}`);
+    check(!(await gl.isVisible(`a[href="/kunden/${delId}"]`)) && (await adv.goto(`${BASE}/kunden/${delId}`))?.status() === 404, "Kunde ohne Vorgänge vollständig gelöscht (Liste, Suche, Akte)");
+
+    // main test customer has a signed form, transmission and money → lock instead of delete
+    await gl.goto(`${BASE}/kunden/${customerId}`);
+    await gl.click('button:has-text("Kunde löschen")');
+    await gl.waitForSelector("text=Aufbewahrungspflicht:");
+    await shot(gl, "13-kunde-loeschen-sperren");
+    await gl.fill('dialog[open] input[name="reason"]', "E2E-Test");
+    await gl.fill('dialog[open] input[name="confirmName"]', `Testa Fiktiv${suffix}`);
+    await gl.click('dialog[open] button:has-text("Endgültig löschen und sperren")');
+    await gl.waitForURL("**/kunden?geloescht=gesperrt");
+    const hidden =
+      !(await gl.isVisible(`a[href="/kunden/${customerId}"]`)) &&
+      (await adv.goto(customerUrl))?.status() === 404 &&
+      (await bgl.goto(customerUrl))?.status() === 404 &&
+      (await gl.goto(`${BASE}/kunden/${customerId}`))?.status() === 404;
+    await gl.goto(`${BASE}/antraege?ansicht=alle`);
+    check(hidden && !(await gl.isVisible(`a[href="/antraege/${appId}"]`)), "Kunde mit Vorgängen gesperrt: überall ausgeblendet");
+    await gl.goto(`${BASE}/kunden/gesperrt`);
+    check(await gl.isVisible(`text=Fiktiv${suffix} Testa`) && (await gl.isVisible("text=E2E-Test")), "Gesperrter Kunde im Archiv (Aufbewahrung)");
+    const archiveForBo = await bo.goto(`${BASE}/kunden/gesperrt`);
+    check(archiveForBo?.url().includes("/kein-zugriff"), "Backoffice: kein Zugriff auf gesperrte Kunden");
+    await gl.click('button:has-text("Wiederherstellen")');
+    await gl.click('dialog[open] button:has-text("Wiederherstellen")');
+    await gl.waitForTimeout(800);
+    check((await adv.goto(customerUrl))?.status() === 200, "Gesperrter Kunde wiederhergestellt");
+  }
   await gl.goto(`${BASE}/einstellungen/rollen`);
   await shot(gl, "11-rollen");
   await browser.close();

@@ -44,6 +44,7 @@ export const PERMISSIONS = {
   "customers.create": "Kunden erfassen",
   "customers.edit": "Kundendaten bearbeiten",
   "customers.edit_after_submission": "Kundendaten nach Übergabe an Pensora bearbeiten",
+  "customers.delete": "Kunden löschen (ohne geschäftsrelevante Vorgänge) bzw. sperren und wiederherstellen",
   "customers.reassign": "Kunden einem anderen Berater zuweisen",
   "applications.view": "Anträge ansehen (im Datenbereich)",
   "documents.view_identity": "Ausweis (Vorder-/Rückseite), Unterschrift und unterschriebene Vollmacht einsehen",

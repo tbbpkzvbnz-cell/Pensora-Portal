@@ -22,6 +22,13 @@
       "when": 1796136506943,
       "tag": "0002_intake_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796217592831,
+      "tag": "0003_customer_delete",
+      "breakpoints": true
     }
   ]
 }

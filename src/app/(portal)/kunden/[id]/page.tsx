@@ -23,6 +23,8 @@ import { DOCUMENT_TYPE_LABELS } from "@/lib/labels";
 import { reassignAction } from "../actions";
 import { startApplicationAction } from "../../antraege/actions";
 
+import { DeleteCustomerButton } from "../delete-customer";
+
 export const metadata: Metadata = { title: "Kundenakte" };
 
 export default async function CustomerPage({ params, searchParams }: PageProps<"/kunden/[id]">) {
@@ -56,6 +58,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <>
             {pdfApp && <a className={btn.secondary} href={`/api/dokumente/${pdfApp.pdfDocumentId}?download=1`}>Vollmacht inkl. ID und Unterschrift (PDF)</a>}
             {canEdit && <ButtonLink variant="secondary" href={`/kunden/${id}/bearbeiten`}>Stammdaten bearbeiten</ButtonLink>}
+            {can(actor, "customers.delete") && <DeleteCustomerButton customerId={id} name={`${c.firstName} ${c.lastName}`} />}
             {can(actor, "applications.create") &&
               (openApp ? (
                 <ButtonLink href={`/antraege/${openApp}`}>Offenen Antrag öffnen</ButtonLink>
