@@ -53,6 +53,7 @@ export const PERMISSIONS = {
   "review.change_status": "Prüfstatus ändern",
   "review.transmit": "An Zentralstelle übermitteln",
   "responses.upload": "Antwortdokumente hochladen",
+  "responses.view": "Antwort der Zentralstelle einsehen",
   "responses.mark_received": "Status „Rückmeldung erhalten“ setzen",
   "applications.change_outcome": "Antragsstatus (Ergebnis) ändern",
   "portfolio.view": "Portfolio ansehen (im Datenbereich)",
@@ -82,11 +83,13 @@ export const DEFAULT_GRANTS: Record<Role, Permission[]> = {
     "review.change_status",
     "review.transmit",
     "responses.upload",
+    "responses.view",
     "responses.mark_received",
     "notes.create",
     "notes.view_internal",
   ],
-  pensora_closer: [],
+  // Prepared role (no "role.login" by default = cannot log in until GL activates it): follows handed-over cases and the Zentralstelle's answers.
+  pensora_closer: ["dashboard.view", "customers.view", "applications.view", "responses.view", "notes.create", "notes.view_internal"],
   broker_gl: ["role.login", "dashboard.view", "customers.view", "applications.view", "portfolio.view", "users.view_own_firm"],
   broker_advisor: [
     "role.login",
@@ -121,7 +124,7 @@ export type ScopeKind = "all" | "submitted" | "firm" | "own" | "none";
 export const ROLE_SCOPE: Record<Role, ScopeKind> = {
   pensora_gl: "all",
   pensora_backoffice: "submitted",
-  pensora_closer: "none",
+  pensora_closer: "submitted",
   broker_gl: "firm",
   broker_advisor: "own",
   pensora_advisor: "own",

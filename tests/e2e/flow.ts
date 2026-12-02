@@ -49,6 +49,7 @@ async function confirmDialog(page: Page, buttonText: string, confirmText: string
   await page.click(`dialog[open] button[type="submit"]:has-text("${confirmText}")`);
 }
 
+let responseHref = "";
 async function main() {
   const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
   const suffix = Date.now().toString().slice(-5);
@@ -199,6 +200,20 @@ async function main() {
     await bo.waitForTimeout(800);
     await bo.reload();
     check(await bo.isVisible('span:has-text("Rückmeldung erhalten")'), "Backoffice setzt „Rückmeldung erhalten“");
+    // back office uploads the scanned answer; Pensora roles can open it, advisors cannot
+    const letter = await (await bo.request.get(`${BASE}/api/antraege/${appId}/vorschau`)).body();
+    await bo.setInputFiles('input[name="file"]', { name: "antwort.pdf", mimeType: "application/pdf", buffer: letter });
+    await bo.fill('input[name="ahvLast4"]', ahv.slice(-4));
+    await bo.check('input[name="confirmed"]');
+    await bo.click('button:has-text("Antwortdokument speichern")');
+    await bo.waitForTimeout(1000);
+    await bo.reload();
+    const respHref = await bo.getAttribute('a:has-text("Ansehen")', "href");
+    const boResp = respHref ? await bo.request.get(BASE + respHref) : null;
+    check(boResp?.status() === 200 && (await boResp.body()).subarray(0, 4).toString() === "%PDF", "Backoffice: Antwort der Zentralstelle einsehbar");
+    const advResp = respHref ? await adv.request.get(BASE + respHref) : null;
+    check(advResp?.status() === 404, "Berater: Antwort der Zentralstelle nicht einsehbar");
+    responseHref = respHref ?? "";
   } else {
     check(await bo.isDisabled('button:has-text("E-Mail senden")'), "Ohne E-Mail-Integration ist der Versand deaktiviert");
   }
@@ -246,6 +261,8 @@ async function main() {
     await gl.goto(`${BASE}/dashboard?jahr=2026&monat=11`);
     check(await gl.isVisible("text=Auswertung nach Zeitraum") && (await gl.isVisible("text=Eingegangene Gelder · November 2026")), "GL-Dashboard: Auswertung nach Monat und Jahr");
     await shot(gl, "12-dashboard-auswertung");
+    await gl.goto(`${BASE}${appUrl.slice(BASE.length)}`);
+    check((await gl.isVisible('h2:has-text("Antwort der Zentralstelle")')) && responseHref !== "" && (await gl.request.get(BASE + responseHref)).status() === 200, "GL: Antwort der Zentralstelle im Antrag einsehbar");
     await gl.goto(`${BASE}/kunden?status=konto_eroeffnet`);
     const glOpened = (await gl.isVisible(`a[href="/kunden/${customerId}"]`)) && (await gl.isVisible('td span:has-text("Konto eröffnet")'));
     await gl.goto(`${BASE}/kunden?status=rueckmeldung_erhalten`);

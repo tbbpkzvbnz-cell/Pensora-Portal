@@ -115,6 +115,7 @@ export function seesFinalOutcome(actor: Actor) {
 export const IDENTITY_DOC_TYPES: string[] = ["id_front", "id_back", "signature", "vollmacht_pdf"];
 /** Whether the actor may open/download a document of this type (scope is checked separately). */
 export function canViewDocument(actor: Actor, type: string) {
+  if (type === "response") return can(actor, "responses.view");
   return !IDENTITY_DOC_TYPES.includes(type) || can(actor, "documents.view_identity");
 }
 export const FINAL_OUTCOMES = ["konto_eroeffnet", "kontoeroeffnung_nicht_moeglich"];

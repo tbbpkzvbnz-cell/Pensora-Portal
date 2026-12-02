@@ -118,6 +118,20 @@ export default async function ReviewDetailPage({ params }: PageProps<"/pruefung/
                   />
                 )}
               </div>
+              {can(actor, "responses.view") && (
+                <ul className="mt-4 divide-y divide-line border-t border-line text-sm">
+                  {responses.length === 0 && <li className="pt-3 text-muted">Noch kein Antwortdokument erfasst.</li>}
+                  {responses.map((r) => (
+                    <li key={r.r.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                      <span>Antwortbrief · Eingang {formatDate(r.r.receivedOn)} <span className="text-muted">· erfasst von {r.by}</span></span>
+                      <span className="flex items-center gap-3">
+                        <a href={`/api/dokumente/${r.r.documentId}`} target="_blank" rel="noopener" className="text-brand-700 hover:underline">Ansehen</a>
+                        <a href={`/api/dokumente/${r.r.documentId}?download=1`} className="text-brand-700 hover:underline">Download</a>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Card>
           )}
           {transmitted && can(actor, "responses.upload") && (

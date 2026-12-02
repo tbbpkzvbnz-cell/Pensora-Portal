@@ -108,6 +108,21 @@ export default async function ApplicationPage({ params }: PageProps<"/antraege/[
               <ResponseUpload applicationId={id} customerLabel={`${f.lastName} ${f.firstName}, geb. ${formatDate(f.birthDate)}`} />
             </Card>
           )}
+          {can(actor, "responses.view") && responses.length > 0 && (
+            <Card title="Antwort der Zentralstelle">
+              <ul className="divide-y divide-line text-sm">
+                {responses.map((r) => (
+                  <li key={r.r.id} className="flex items-center justify-between gap-3 py-2">
+                    <span>Eingang {formatDate(r.r.receivedOn)} <span className="text-muted">· erfasst von {r.by}</span></span>
+                    <span className="flex items-center gap-3">
+                      <a href={`/api/dokumente/${r.r.documentId}`} target="_blank" rel="noopener" className="text-brand-700 hover:underline">Ansehen</a>
+                      <a href={`/api/dokumente/${r.r.documentId}?download=1`} className="text-brand-700 hover:underline">Download</a>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Dokumente">
             <ul className="divide-y divide-line text-sm">
               {docs.length === 0 && <li className="py-2 text-muted">Noch keine Dokumente.</li>}
