@@ -41,7 +41,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
     can(actor, "portfolio.view") ? getPortfolioSummary(actor, id) : Promise.resolve(null),
   ]);
   // Pensora GL can download the complete, signed authority form (incl. ID copies) of the latest submitted application.
-  const pdfApp = actor.role === "pensora_gl" && can(actor, "documents.view_identity") ? apps.find((a) => a.pdfDocumentId) : undefined;
+  const pdfApp = can(actor, "documents.view_identity") ? apps.find((a) => a.pdfDocumentId) : undefined;
   const canEdit = can(actor, "customers.edit") && (!SUBMITTED_INTAKE.includes(c.intakeStatus) || can(actor, "customers.edit_after_submission"));
   const tabs = [
     { key: "uebersicht", href: `/kunden/${id}`, label: "Übersicht" },

@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 /**
  * End-to-end smoke test of the main business flow with fictitious data.
  * Requires: dev server (SMS_PROVIDER=dev-log, log written to $DEV_LOG), seeded demo users, Chrome.
@@ -170,6 +171,21 @@ async function main() {
   await shot(bo, "07-pruefung-eingang");
   await bo.click(`a:has-text("Fiktiv${suffix}")`);
   await bo.waitForURL(/\/pruefung\/[0-9a-f-]{36}$/);
+  // Regression: back office must always see ID copies, signature and the full form with attachments
+  {
+    await bo.waitForLoadState("networkidle");
+    const srcs = await bo.$$eval('img[src^="/api/dokumente/"]', (els) => els.map((e) => e.getAttribute("src")!));
+    const imgs = await Promise.all(srcs.map(async (src) => { const r = await bo.request.get(BASE + src); return [src, r.status() === 200 && (r.headers()["content-type"] ?? "").startsWith("image/")] as const; }));
+    const fullHref = await bo.getAttribute('a:has-text("Vollständiges PDF herunterladen")', "href");
+    const full = fullHref ? await bo.request.get(BASE + fullHref) : null;
+    const fullPdf = full?.status() === 200 ? await full.body() : null;
+    const pages = fullPdf ? (await PDFDocument.load(fullPdf)).getPageCount() : 0;
+    check(imgs.length === 3 && imgs.every((i) => i[1]), "Backoffice: Ausweis vorne/hinten und Unterschrift sichtbar");
+    check(fullPdf !== null && pages >= 2, "Backoffice: vollständige Vollmacht mit Beilagen herunterladbar");
+    await bo.goto(customerUrl);
+    check(await bo.isVisible("text=Vollmacht inkl. ID und Unterschrift (PDF)"), "Backoffice: Vollmacht mit Beilagen auch in der Kundenakte");
+    await bo.goBack();
+  }
   await bo.selectOption('select[name="status"]', "rueckfrage_erforderlich");
   await bo.click('button:has-text("Status speichern")');
   await bo.waitForSelector("text=Bitte eine interne Notiz");
