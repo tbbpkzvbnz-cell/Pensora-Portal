@@ -142,14 +142,14 @@ export default async function PortfolioDetailPage({ params, searchParams }: Page
             actions={
               edit && (
                 <div className="flex flex-wrap gap-2">
-                  <FoundationToggle label="Stiftung hinzufügen" customerId={customerId} all={allFoundations} />
-                  {foundationOpts.length > 0 && <OrderToggle label="Neuer Überweisungsauftrag" customerId={customerId} foundations={foundationOpts} />}
                   <TransactionToggle label="Neuer Geldeingang" variant="primary" customerId={customerId} foundations={foundationOpts} orders={orderOpts} all={allFoundations} />
+                  {foundationOpts.length > 0 && <OrderToggle label="Neuer Überweisungsauftrag" customerId={customerId} foundations={foundationOpts} />}
+                  <FoundationToggle label="Stiftung hinzufügen" customerId={customerId} all={allFoundations} />
                 </div>
               )
             }
           >
-            {data.foundations.length === 0 && <p className="text-sm text-muted">Noch keine Stiftung hinterlegt.{edit && " Beim Erfassen eines Geldeingangs können Sie die Stiftung direkt eintragen."}</p>}
+            {data.foundations.length === 0 && <p className="text-sm text-muted">Noch keine Stiftung hinterlegt.{edit && " Einfach „Neuer Geldeingang“ wählen: Die Stiftung wird dabei direkt ausgewählt und automatisch hinterlegt."}</p>}
             <div className="-mx-5 -mb-5 divide-y divide-line">
               {data.foundations.map((f) => {
                 const rows = entriesFor(f.pf.foundationId);

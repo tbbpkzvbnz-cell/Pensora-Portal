@@ -8,6 +8,7 @@ import { TRANSFER_ORDER_STATUS_LABELS } from "@/lib/labels";
 import { addFoundationAction, saveOrderAction, saveTransactionAction, updateFoundationAction } from "../actions";
 
 type Opt = { id: string; name: string };
+const OTHER = "__andere";
 
 /** Toggle wrapper: shows a button, then the form; closes on success. */
 export function Toggle({ label, variant = "secondary", children }: { label: string; variant?: keyof typeof btn; children: (close: () => void) => React.ReactNode }) {
@@ -95,8 +96,10 @@ type Tx = { id: string; foundationId: string; kind: string; amount: string; orde
 
 export function TransactionForm({ customerId, foundations, orders, close, edit, all = [] }: { customerId: string; foundations: Opt[]; orders: Opt[]; close: () => void; edit?: Tx; all?: Opt[] }) {
   const current = foundations.find((f) => f.id === edit?.foundationId)?.name ?? (foundations.length === 1 ? foundations[0].name : "");
-  // The customer's foundations first, then all other known foundations as suggestions.
-  const suggestions = [...foundations, ...all.filter((a) => !foundations.some((f) => f.id === a.id))];
+  // The customer's foundations first, then all other known (prepared) foundations.
+  const others = all.filter((a) => !foundations.some((f) => f.id === a.id));
+  const known = [...foundations, ...others].map((f) => f.name);
+  const [pick, setPick] = useState(current && known.includes(current) ? current : current ? OTHER : "");
   const [kind, setKind] = useState(edit?.kind ?? "eingang");
   return (
     <ActionForm action={closeOn(close, saveTransactionAction)} className="space-y-3">
@@ -113,9 +116,27 @@ export function TransactionForm({ customerId, foundations, orders, close, edit, 
                   <option value="korrektur">Korrektur (+/−)</option>
                 </Select>
               </Field>
-              <Field label="Eingetroffen von Stiftung" required error={fe.foundationName ?? fe.foundationId} hint="Name eintippen oder aus der Liste wählen. Neue Stiftungen werden automatisch angelegt.">
-                <Input name="foundationName" list={`stiftungen-${customerId}`} defaultValue={(s?.values?.foundationName as string | undefined) ?? current} autoComplete="off" required />
-                <datalist id={`stiftungen-${customerId}`}>{suggestions.map((f) => <option key={f.id} value={f.name} />)}</datalist>
+              <Field
+                label="Eingetroffen von Stiftung"
+                required
+                error={fe.foundationName ?? fe.foundationId}
+                hint={pick === OTHER ? "Neue Stiftungen werden automatisch angelegt und beim Kunden hinterlegt." : "Wird beim Kunden automatisch hinterlegt, ein separates „Stiftung hinzufügen“ ist nicht nötig."}
+              >
+                <Select name={pick === OTHER ? undefined : "foundationName"} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Stiftung">
+                  <option value="">Bitte wählen…</option>
+                  {foundations.length > 0 && (
+                    <optgroup label="Beim Kunden hinterlegt">
+                      {foundations.map((f) => <option key={f.id} value={f.name}>{f.name}</option>)}
+                    </optgroup>
+                  )}
+                  {others.length > 0 && (
+                    <optgroup label="Weitere Stiftungen">
+                      {others.map((f) => <option key={f.id} value={f.name}>{f.name}</option>)}
+                    </optgroup>
+                  )}
+                  <option value={OTHER}>+ Andere Stiftung eintippen…</option>
+                </Select>
+                {pick === OTHER && <Input name="foundationName" className="mt-2" placeholder="Name der Stiftung" defaultValue={(s?.values?.foundationName as string | undefined) ?? (current && !known.includes(current) ? current : "")} autoComplete="off" required autoFocus />}
               </Field>
               <Field label="Überwiesener Betrag (CHF)" required error={fe.amount} hint={kind === "korrektur" ? "Negativ für Abzug, z.B. -500.00" : "z.B. 35000.00"}>
                 <Input name="amount" inputMode="decimal" defaultValue={edit?.amount ?? ""} />

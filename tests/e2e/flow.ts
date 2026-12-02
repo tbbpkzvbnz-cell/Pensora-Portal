@@ -252,7 +252,7 @@ async function main() {
     await gl.click('button:has-text("Speichern")');
     await gl.waitForSelector('section :text("Demo Freizügigkeitsstiftung A")');
     await gl.click('button:has-text("Neuer Geldeingang")');
-    await gl.fill('input[name="foundationName"]', "Demo Freizügigkeitsstiftung A");
+    check(await gl.inputValue('select[aria-label="Stiftung"]') === "Demo Freizügigkeitsstiftung A", "Geldeingang: hinterlegte Stiftung ist vorausgewählt");
     await gl.fill('input[name="amount"]', "35'000.00");
     await gl.fill('input[name="receivedOn"]', "2026-11-20");
     await gl.click('button:has-text("Speichern")');
@@ -267,13 +267,22 @@ async function main() {
     await bo.goto(`${BASE}/pruefung/uebermittlungen?q=Fiktiv${suffix}`);
     check(!(await bo.isVisible("text=Konto eröffnet")) && (await bo.isVisible('td span:has-text("Rückmeldung erhalten")')), "Backoffice sieht „Konto eröffnet“ nicht, nur „Rückmeldung erhalten“");
     // free-text foundation on a money booking creates and links the foundation
+    // one step: prepared foundation chosen directly in the booking, without "Stiftung hinzufügen"
     await gl.click('button:has-text("Neuer Geldeingang")');
+    await gl.selectOption('select[aria-label="Stiftung"]', "Demo Sammelstiftung B");
+    await gl.fill('input[name="amount"]', "500");
+    await gl.fill('input[name="receivedOn"]', "2026-11-21");
+    await gl.click('button:has-text("Speichern")');
+    await gl.waitForSelector('section :text("Demo Sammelstiftung B")');
+    check(await gl.isVisible("text=CHF 35'500.00") || await gl.isVisible("text=CHF 35’500.00"), "Geldeingang in einem Schritt: vorbereitete Stiftung auswählen und buchen");
+    await gl.click('button:has-text("Neuer Geldeingang")');
+    await gl.selectOption('select[aria-label="Stiftung"]', "__andere");
     await gl.fill('input[name="foundationName"]', `Neue Teststiftung ${suffix}`);
     await gl.fill('input[name="amount"]', "1000");
     await gl.fill('input[name="receivedOn"]', "2026-11-21");
     await gl.click('button:has-text("Speichern")');
     await gl.waitForSelector(`section :text("Neue Teststiftung ${suffix}")`);
-    check(await gl.isVisible("text=CHF 36'000.00") || await gl.isVisible("text=CHF 36’000.00"), "Geldeingang mit frei eingetragener Stiftung gebucht");
+    check(await gl.isVisible("text=CHF 36'500.00") || await gl.isVisible("text=CHF 36’500.00"), "Geldeingang mit frei eingetragener Stiftung gebucht");
     await gl.goto(`${BASE}/dashboard?jahr=2026&monat=11`);
     check(await gl.isVisible("text=Auswertung nach Zeitraum") && (await gl.isVisible("text=Eingegangene Gelder · November 2026")), "GL-Dashboard: Auswertung nach Monat und Jahr");
     await shot(gl, "12-dashboard-auswertung");
