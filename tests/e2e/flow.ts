@@ -348,8 +348,20 @@ async function main() {
     await adv.fill('input[name="birthDate"]', "1980-01-01");
     await adv.fill('input[name="ahvNumber"]', d + ((10 - (sm % 10)) % 10));
     await adv.fill('input[name="street"]', "Testweg 2");
+    // PLZ fills in the locality; several localities can be picked with one click
+    await adv.fill('input[name="postalCode"]', "6300");
+    await adv.waitForFunction(() => (document.querySelector('input[name="city"]') as HTMLInputElement).value !== "");
+    const autoCity = await adv.inputValue('input[name="city"]');
+    await adv.click('button:has-text("Zugerberg")');
+    const picked = await adv.inputValue('input[name="city"]');
+    await adv.fill('input[name="city"]', "Eigener Ort");
     await adv.fill('input[name="postalCode"]', "8000");
-    await adv.fill('input[name="city"]', "Musterstadt");
+    await adv.waitForTimeout(300);
+    check(autoCity === "Zug" && picked === "Zugerberg" && (await adv.inputValue('input[name="city"]')) === "Eigener Ort", "PLZ füllt Wohnort automatisch, Auswahl bei mehreren Orten, eigene Eingabe bleibt");
+    await adv.fill('input[name="city"]', "");
+    await adv.fill('input[name="postalCode"]', "800");
+    await adv.fill('input[name="postalCode"]', "8302");
+    await adv.waitForFunction(() => (document.querySelector('input[name="city"]') as HTMLInputElement).value === "Kloten");
     await adv.fill('input[name="phone"]', `079 444 ${sfx.slice(0, 2)} ${sfx.slice(2, 4)}`);
     await adv.fill('input[name="email"]', `del${sfx}@example.ch`);
     await adv.click('button:has-text("Kunde erfassen")');

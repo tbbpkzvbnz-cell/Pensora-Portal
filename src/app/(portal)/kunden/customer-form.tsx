@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PlzCityFields } from "@/components/plz-city";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { ButtonLink, Field, Input, Select } from "@/components/ui";
 import type { ActionState } from "@/lib/action-state";
@@ -59,8 +60,7 @@ export function CustomerForm({
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Adresse</h3>
               <div className="grid gap-4 sm:grid-cols-4">
                 <div className="sm:col-span-4"><Field label="Strasse und Hausnummer" required error={fe.street}><Input name="street" defaultValue={v("street")} required /></Field></div>
-                <Field label="PLZ" required error={fe.postalCode}><Input name="postalCode" defaultValue={v("postalCode")} inputMode="numeric" required /></Field>
-                <div className="sm:col-span-3"><Field label="Wohnort" required error={fe.city}><Input name="city" defaultValue={v("city")} required /></Field></div>
+                <PlzCityFields defaultPlz={v("postalCode")} defaultCity={v("city")} errors={{ postalCode: fe.postalCode, city: fe.city }} required cityLabel="Wohnort" cityClassName="sm:col-span-3" />
               </div>
             </section>
             <section>

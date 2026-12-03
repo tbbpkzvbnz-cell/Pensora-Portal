@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionForm, SubmitButton } from "@/components/forms";
+import { PlzCityFields } from "@/components/plz-city";
 import { Field, Input } from "@/components/ui";
 import type { ActionState } from "@/lib/action-state";
 
@@ -18,8 +19,7 @@ export function BrokerForm({ action, broker, readOnly }: { action: (s: ActionSta
             <Field label="Firmenname" required error={fe.name}><Input name="name" defaultValue={v("name")} required /></Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Strasse / Nr." error={fe.street}><Input name="street" defaultValue={v("street")} /></Field>
-              <Field label="PLZ" error={fe.postalCode}><Input name="postalCode" defaultValue={v("postalCode")} /></Field>
-              <Field label="Ort" error={fe.city}><Input name="city" defaultValue={v("city")} /></Field>
+              <PlzCityFields defaultPlz={v("postalCode")} defaultCity={v("city")} errors={{ postalCode: fe.postalCode, city: fe.city }} />
               <Field label="Telefon" error={fe.phone}><Input name="phone" defaultValue={v("phone")} /></Field>
               <Field label="E-Mail" error={fe.email}><Input name="email" type="email" defaultValue={v("email")} /></Field>
             </div>
