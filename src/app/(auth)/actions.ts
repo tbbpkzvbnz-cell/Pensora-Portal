@@ -14,7 +14,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   if (!parsed.success) return { error: "Bitte E-Mail-Adresse oder Telefonnummer und Passwort eingeben.", values: { identifier: String(fd.get("identifier") ?? "") } };
   const res = await startLogin(parsed.data.identifier, parsed.data.password);
   if (!res.ok) return { error: res.error, values: { identifier: parsed.data.identifier } };
-  redirect("/login/code");
+  redirect(res.twoFactor ? "/login/code" : "/dashboard");
 }
 
 export async function verifyCodeAction(_: ActionState, fd: FormData): Promise<ActionState> {

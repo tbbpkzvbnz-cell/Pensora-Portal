@@ -14,7 +14,8 @@ async function login(b: Browser, email: string, phone: string) {
   await p.fill('input[name="identifier"]', email);
   await p.fill('input[name="password"]', PW);
   await p.click('button[type="submit"]');
-  await p.waitForURL("**/login/code");
+  await p.waitForURL(/\/(login\/code|dashboard)$/);
+  if (p.url().endsWith("/dashboard")) return p; // Pensora GL / Backoffice: no SMS code
   await p.waitForTimeout(400);
   await p.fill('input[name="code"]', code(phone));
   await p.click('button[type="submit"]:has-text("Anmelden")');
