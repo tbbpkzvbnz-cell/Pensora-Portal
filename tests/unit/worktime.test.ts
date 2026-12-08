@@ -158,7 +158,7 @@ import { DEFAULT_GRANTS, PENSORA_ONLY_PERMISSIONS, ROLES } from "@/server/authz/
 describe("Arbeitszeit: Berechtigungen", () => {
   it("only Pensora roles track time, only Pensora GL manages, brokers get nothing", () => {
     const holders = (p: "time.track" | "time.manage") => ROLES.filter((r) => DEFAULT_GRANTS[r].includes(p)).sort();
-    expect(holders("time.track")).toEqual(["pensora_advisor", "pensora_backoffice", "pensora_closer", "pensora_gl"]);
+    expect(holders("time.track")).toEqual(["pensora_advisor", "pensora_backoffice", "pensora_closer"]);
     expect(holders("time.manage")).toEqual(["pensora_gl"]);
     for (const r of ["broker_gl", "broker_advisor"] as const) for (const p of PENSORA_ONLY_PERMISSIONS) expect(DEFAULT_GRANTS[r]).not.toContain(p);
   });

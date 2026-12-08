@@ -74,7 +74,8 @@ export type Permission = keyof typeof PERMISSIONS;
 const all = Object.keys(PERMISSIONS) as Permission[];
 
 export const DEFAULT_GRANTS: Record<Role, Permission[]> = {
-  pensora_gl: all.filter((p) => p !== "users.view_own_firm"),
+  // GL manages time tracking (time.manage) but does not record its own working time.
+  pensora_gl: all.filter((p) => p !== "users.view_own_firm" && p !== "time.track"),
   pensora_backoffice: [
     "role.login",
     "dashboard.view",
