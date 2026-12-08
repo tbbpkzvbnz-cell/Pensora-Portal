@@ -166,6 +166,10 @@ async function main() {
   check(await gl.isVisible("text=Pensora Paul") && (await gl.isVisible("text=Backoffice Boris")), "GL: Übersicht zeigt Pensora-Mitarbeiter und Backoffice");
   check(!(await gl.isVisible("text=Alpha Bruno")) && !(await gl.isVisible("text=Alpha-Chef Anna")), "GL: externe Broker nicht in der Zeiterfassung");
   await shot(gl, "z04-gl-uebersicht");
+  check(!(await gl.isVisible("text=Leitung Gabriela")), "GL: erscheint selbst nicht in der Zeiterfassung");
+  await gl.goto(`${BASE}/zeiterfassung`);
+  check(gl.url().includes("/zeiterfassung/mitarbeiter") && !(await gl.isVisible("text=Meine Arbeitszeit")), "GL: keine eigene Arbeitszeiterfassung, direkt zur Mitarbeiterübersicht");
+  await gl.goto(`${BASE}/zeiterfassung/mitarbeiter`);
   const csv = await (await gl.request.get(`${BASE}/api/zeiterfassung/export?monat=${new Date().toISOString().slice(0, 7)}`)).text();
   check(csv.includes("Pensora Paul") && csv.includes("Soll (h:mm)") && !csv.includes("Alpha"), "GL: CSV-Export der Monatsstunden");
   await gl.click('a:has-text("Pensora Paul")');
