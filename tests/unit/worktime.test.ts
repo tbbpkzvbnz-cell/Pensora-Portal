@@ -86,7 +86,8 @@ describe("Arbeitszeit: Monatssaldo", () => {
     expect(s.days.find((d) => d.date === "2026-12-15")!.targetMinutes).toBe(480);
     expect(s.days.find((d) => d.date === "2026-12-16")!.targetMinutes).toBe(360);
   });
-  it("does not count future days into the running balance", () => {
+  it("does not count future days or a running day into the balance", () => {
+    expect(summarizeMonth("2026-12", "2026-12-01", [{ workDate: "2026-12-01", netMs: 3600_000, open: true }], [], []).balanceMinutes).toBe(0);
     const s = summarizeMonth("2026-12", "2026-12-02", entries(["2026-12-01"], 8), [], []);
     expect(s.balanceMinutes).toBe(0);
     expect(s.targetToDateMinutes).toBe(480);

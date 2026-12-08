@@ -207,7 +207,7 @@ export type DayRow = {
   absenceType: AbsenceType | null;
   absenceShare: number;
   workedMinutes: number;
-  /** counted into the balance (past days, and today once work was recorded) */
+  /** counted into the balance (past days, and today after "Feierabend") */
   counted: boolean;
   balanceMinutes: number;
   hasEntry: boolean;
@@ -241,7 +241,7 @@ export function summarizeMonth(month: string, today: string, entries: DayInput[]
     const targetMinutes = Math.round(scheduleMinutes * (1 - abs.share));
     const e = byDate.get(date);
     const workedMinutes = e ? toMinutes(e.netMs) : 0;
-    const counted = date < today || (date === today && !!e);
+    const counted = date < today || (date === today && !!e && !e.open);
     const balanceMinutes = counted ? workedMinutes - targetMinutes : 0;
     targetMonth += targetMinutes;
     if (counted) {

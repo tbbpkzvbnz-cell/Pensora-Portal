@@ -8,7 +8,7 @@ export function MonthNav({ month, hrefFor }: { month: string; hrefFor: (m: strin
   return (
     <div className="flex items-center gap-2">
       <Link href={hrefFor(shiftMonth(month, -1))} className="rounded-lg border border-line p-2 hover:bg-surface" aria-label="Vorheriger Monat"><ChevronLeft className="h-4 w-4" /></Link>
-      <span className="min-w-36 text-center text-sm font-semibold" data-testid="month-label">{monthLabel(month)}</span>
+      <span className="min-w-32 text-center text-sm font-semibold" data-testid="month-label">{monthLabel(month)}</span>
       <Link href={hrefFor(shiftMonth(month, 1))} className="rounded-lg border border-line p-2 hover:bg-surface" aria-label="Nächster Monat"><ChevronRight className="h-4 w-4" /></Link>
     </div>
   );

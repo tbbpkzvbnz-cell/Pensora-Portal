@@ -48,6 +48,8 @@ npm run lint
 npm test                          # Unit-Tests (AHV, Telefon, CSV-Export, Rechte, PDF)
 # End-to-End (laufender Dev-Server, SMTP-Testempfänger auf Port 2525, SMS_PROVIDER=dev-log):
 BASE=http://localhost:3100 DEV_LOG=/tmp/dev.log npx tsx tests/e2e/flow.ts
+# Zeiterfassung und Ferien (setzt die Zeitdaten der Demo-Benutzer zurück):
+RESET_DB=$DATABASE_URL BASE=http://localhost:3100 DEV_LOG=/tmp/dev.log npx tsx tests/e2e/zeiterfassung.ts
 ```
 
 Der End-to-End-Test spielt den ganzen Ablauf mit allen Rollen durch (Login mit 2FA, Kunde, Antrag, mobile Erfassung, Prüfung, Übermittlung, Ergebnisstatus, Portfolio) und prüft dabei, dass gesperrte Bereiche und fremde Daten wirklich gesperrt sind.

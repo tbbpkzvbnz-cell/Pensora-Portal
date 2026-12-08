@@ -21,8 +21,9 @@ export default async function TimePage({ searchParams }: PageProps<"/zeiterfassu
       <TimeTabs actor={actor} active="heute" />
       <div className="space-y-6">
         <Clock {...state} />
-        <Card title="Monatsübersicht" actions={<MonthNav month={month} hrefFor={(m) => `/zeiterfassung?monat=${m}`} />}>
+        <Card title="Monatsübersicht">
           <div className="space-y-5">
+            <MonthNav month={month} hrefFor={(m) => `/zeiterfassung?monat=${m}`} />
             <MonthStats detail={detail} />
             <MonthTable detail={detail} />
           </div>
