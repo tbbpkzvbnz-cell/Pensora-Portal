@@ -445,3 +445,83 @@ export const settings = pgTable("settings", {
   updatedBy: uuid("updated_by").references(() => users.id),
   updatedAt: updatedAt(),
 });
+
+/* ------------------------------------------------------------------ */
+/* Arbeitszeiterfassung und Ferienverwaltung (Zusatzmodul)             */
+/* Only Pensora roles; see src/server/services/worktime.ts             */
+/* ------------------------------------------------------------------ */
+
+export const absenceTypeEnum = pgEnum("absence_type", ["ferien", "krankheit", "unfall", "feiertag", "sonstiges"]);
+export const absenceStatusEnum = pgEnum("absence_status", ["beantragt", "genehmigt", "abgelehnt", "storniert"]);
+
+/** One working day per employee (clock-in to "Feierabend"). Timestamps are set by the server. */
+export const workDays = pgTable("time_work_days", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  /** Calendar day in Europe/Zurich on which work started */
+  workDate: date("work_date", { mode: "string" }).notNull(),
+  startedAt: ts("started_at").notNull(),
+  endedAt: ts("ended_at"),
+  /** true when the system closed a day without "Feierabend" (needs a correction by Pensora GL) */
+  autoClosed: boolean("auto_closed").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("time_work_days_user_date_uq").on(t.userId, t.workDate),
+  /** never more than one running time recording per employee */
+  uniqueIndex("time_work_days_open_uq").on(t.userId).where(sql`${t.endedAt} is null`),
+]);
+
+export const workBreaks = pgTable("time_breaks", {
+  id: id(),
+  workDayId: uuid("work_day_id").notNull().references(() => workDays.id, { onDelete: "cascade" }),
+  startedAt: ts("started_at").notNull(),
+  endedAt: ts("ended_at"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("time_breaks_day_idx").on(t.workDayId),
+  uniqueIndex("time_breaks_open_uq").on(t.workDayId).where(sql`${t.endedAt} is null`),
+]);
+
+/** Target working time in minutes per weekday, valid from a date (history keeps past months correct). */
+export const workSchedules = pgTable("time_schedules", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  validFrom: date("valid_from", { mode: "string" }).notNull(),
+  mon: integer("mon_minutes").notNull(),
+  tue: integer("tue_minutes").notNull(),
+  wed: integer("wed_minutes").notNull(),
+  thu: integer("thu_minutes").notNull(),
+  fri: integer("fri_minutes").notNull(),
+  sat: integer("sat_minutes").notNull(),
+  sun: integer("sun_minutes").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("time_schedules_user_from_uq").on(t.userId, t.validFrom)]);
+
+export const vacationEntitlements = pgTable("time_vacation_entitlements", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  year: integer("year").notNull(),
+  days: numeric("days", { precision: 5, scale: 1, mode: "string" }).notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("time_vacation_user_year_uq").on(t.userId, t.year)]);
+
+export const absences = pgTable("time_absences", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  type: absenceTypeEnum("type").notNull(),
+  status: absenceStatusEnum("status").notNull(),
+  startDate: date("start_date", { mode: "string" }).notNull(),
+  endDate: date("end_date", { mode: "string" }).notNull(),
+  /** only for single-day absences */
+  halfDay: boolean("half_day").notNull().default(false),
+  note: text("note"),
+  requestedBy: uuid("requested_by").notNull().references(() => users.id),
+  decidedBy: uuid("decided_by").references(() => users.id),
+  decidedAt: ts("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index("time_absences_user_idx").on(t.userId, t.startDate)]);

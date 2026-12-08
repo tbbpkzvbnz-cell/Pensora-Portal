@@ -66,6 +66,8 @@ export const PERMISSIONS = {
   "export.data": "Export CSV/Excel",
   "settings.manage": "Einstellungen, Integrationen und Rollenrechte",
   "audit.view": "Protokoll einsehen",
+  "time.track": "Eigene Arbeitszeit und Ferien erfassen (nur Pensora-Rollen)",
+  "time.manage": "Arbeitszeiten und Ferien aller Pensora-Mitarbeiter verwalten (nur Pensora-Rollen)",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 
@@ -87,9 +89,10 @@ export const DEFAULT_GRANTS: Record<Role, Permission[]> = {
     "responses.mark_received",
     "notes.create",
     "notes.view_internal",
+    "time.track",
   ],
   // Prepared role (no "role.login" by default = cannot log in until GL activates it): follows handed-over cases and the Zentralstelle's answers.
-  pensora_closer: ["dashboard.view", "customers.view", "applications.view", "responses.view", "notes.create", "notes.view_internal"],
+  pensora_closer: ["dashboard.view", "customers.view", "applications.view", "responses.view", "notes.create", "notes.view_internal", "time.track"],
   broker_gl: ["role.login", "dashboard.view", "customers.view", "applications.view", "portfolio.view", "users.view_own_firm"],
   broker_advisor: [
     "role.login",
@@ -113,8 +116,12 @@ export const DEFAULT_GRANTS: Record<Role, Permission[]> = {
     "portfolio.view",
     "notes.create",
     "notes.view_internal",
+    "time.track",
   ],
 };
+
+/** Time tracking and vacation management exist only for Pensora roles; never grantable to external brokers. */
+export const PENSORA_ONLY_PERMISSIONS: Permission[] = ["time.track", "time.manage"];
 
 /** Permissions that must never be removed from Pensora GL (prevents lock-out). */
 export const LOCKED_GL_PERMISSIONS: Permission[] = ["role.login", "users.manage", "settings.manage"];

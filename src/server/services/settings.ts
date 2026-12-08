@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import { rolePermissions, settings } from "../db/schema";
-import { assertCan, DEFAULT_GRANTS, LOCKED_GL_PERMISSIONS, PERMISSIONS, ROLES, type Actor, type Permission, type Role } from "../authz";
+import { assertCan, DEFAULT_GRANTS, LOCKED_GL_PERMISSIONS, PENSORA_ONLY_PERMISSIONS, PERMISSIONS, ROLES, type Actor, type Permission, type Role } from "../authz";
 import { logActivity } from "../audit";
 import { ValidationError } from "./users";
 
@@ -69,6 +69,7 @@ export async function setRolePermission(actor: Actor, role: Role, permission: Pe
   assertCan(actor, "settings.manage");
   if (!(permission in PERMISSIONS) || !ROLES.includes(role)) throw new ValidationError("Ungültige Berechtigung.");
   if (role === "pensora_gl" && LOCKED_GL_PERMISSIONS.includes(permission)) throw new ValidationError("Diese Berechtigung kann der Pensora GL nicht entzogen werden.");
+  if (allowed && PENSORA_ONLY_PERMISSIONS.includes(permission) && !role.startsWith("pensora_")) throw new ValidationError("Arbeitszeiterfassung und Ferienverwaltung sind nur für Pensora-Rollen vorgesehen.");
   await db
     .insert(rolePermissions)
     .values({ role, permission, allowed, updatedBy: actor.id })
