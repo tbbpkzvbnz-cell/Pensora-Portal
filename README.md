@@ -8,7 +8,7 @@ Konzept, Datenmodell, Rollenmatrix und offene Fragen: [`docs/phase-1-konzept.md`
 
 - Next.js 16 (App Router, Server Actions), React 19, TypeScript, Tailwind CSS 4
 - PostgreSQL 16 mit Drizzle ORM (Migrationen in `drizzle/`)
-- Argon2id-Passwörter, Datenbank-Sessions (HttpOnly-Cookie, 30 Min. Inaktivität, 12 h absolut), SMS-2FA bei jedem Login
+- Argon2id-Passwörter, Datenbank-Sessions (HttpOnly-Cookie, 30 Min. Inaktivität, 12 h absolut), SMS-2FA bei jedem Login (ausser Pensora GL und Pensora Backoffice)
 - Berechtigungen serverseitig: Rechtekatalog plus Rollenrechte in der DB (`src/server/authz`), Datensichtbarkeit pro Rolle direkt in jeder SQL-Abfrage
 - Dokumente AES-256-GCM-verschlüsselt (lokal oder S3-kompatibel), Dateityp per Magic Bytes geprüft
 - Vollmacht: das **Original-PDF** `templates/vollmacht.pdf` wird befüllt (pdf-lib), Unterschrift und Ausweiskopien werden eingebettet

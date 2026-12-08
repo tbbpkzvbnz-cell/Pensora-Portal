@@ -26,6 +26,9 @@ function lastCode(phone: string): string {
   return m[1];
 }
 
+/** Whether the last login per e-mail needed the SMS code step. */
+const usedSmsCode = new Map<string, boolean>();
+
 async function login(browser: Browser, email: string, phone: string) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "de-CH" });
   const page = await ctx.newPage();
@@ -33,7 +36,9 @@ async function login(browser: Browser, email: string, phone: string) {
   await page.fill('input[name="identifier"]', email);
   await page.fill('input[name="password"]', PW);
   await page.click('button[type="submit"]');
-  await page.waitForURL("**/login/code");
+  await page.waitForURL(/\/(login\/code|dashboard)$/);
+  usedSmsCode.set(email, page.url().endsWith("/login/code"));
+  if (page.url().endsWith("/dashboard")) return page; // Pensora GL / Backoffice: no SMS code
   await page.waitForTimeout(300);
   await page.fill('input[name="code"]', lastCode(phone));
   await page.click('button[type="submit"]:has-text("Anmelden")');
@@ -70,7 +75,7 @@ async function main() {
 
   // 2) Advisor creates customer and starts application
   const adv = await login(browser, "bruno@alpha.example.ch", "+41790000006");
-  check(adv.url().endsWith("/dashboard"), "Berater: Login mit SMS-Code");
+  check(adv.url().endsWith("/dashboard") && usedSmsCode.get("bruno@alpha.example.ch") === true, "Berater: Login mit SMS-Code");
   await shot(adv, "01-dashboard-berater");
   check(!(await adv.isVisible('nav >> text="Überprüfungen & Übermittlungen"')), "Berater sieht Prüfung nicht im Menü");
   await adv.goto(`${BASE}/kunden/neu`);
@@ -161,12 +166,14 @@ async function main() {
   const r4 = await other.request.get(`${BASE}/api/export/kunden`);
   check(r4.status() === 403, "Berater: Export gesperrt");
   const bgl = await login(browser, "gl@alpha.example.ch", "+41790000005");
+  check(usedSmsCode.get("gl@alpha.example.ch") === true, "Broker GL: Login mit SMS-Code");
   check((await bgl.goto(customerUrl))?.status() === 200, "Broker GL derselben Firma sieht Kunden");
   const bgl2 = await login(browser, "gl@beta.example.ch", "+41790000008");
   check((await bgl2.goto(customerUrl))?.status() === 404, "Broker GL anderer Firma sieht Kunden nicht");
 
   // 5) Back office reviews
   const bo = await login(browser, "backoffice@demo.example.ch", "+41790000002");
+  check(bo.url().endsWith("/dashboard") && usedSmsCode.get("backoffice@demo.example.ch") === false, "Pensora Backoffice: Login ohne SMS-Code");
   await bo.goto(`${BASE}/pruefung`);
   await shot(bo, "07-pruefung-eingang");
   await bo.click(`a:has-text("Fiktiv${suffix}")`);
@@ -237,6 +244,7 @@ async function main() {
 
   // 6) GL: outcome + portfolio
   const gl = await login(browser, "gl@demo.example.ch", "+41790000001");
+  check(gl.url().endsWith("/dashboard") && usedSmsCode.get("gl@demo.example.ch") === false, "Pensora GL: Login ohne SMS-Code");
   await shot(gl, "09-dashboard-gl");
   if (emailActive) {
     await gl.goto(appUrl);

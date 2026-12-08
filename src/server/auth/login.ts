@@ -20,6 +20,14 @@ const OTP_MAX_ATTEMPTS = 5;
 const RESET_MINUTES = 30;
 
 export type LoginResult = { ok: true } | { ok: false; error: string };
+/** `twoFactor: false` = the session is already fully signed in (no SMS code step). */
+export type StartLoginResult = { ok: true; twoFactor: boolean } | { ok: false; error: string };
+
+/**
+ * Roles that sign in with identifier + password only (no SMS code).
+ * Pensora GL and Pensora Backoffice share their logins; all other roles (incl. all advisors) keep SMS-2FA.
+ */
+const ROLES_WITHOUT_2FA: ReadonlySet<string> = new Set(["pensora_gl", "pensora_backoffice"]);
 const GENERIC = "E-Mail/Telefonnummer oder Passwort ist falsch.";
 
 async function findUserByIdentifier(identifier: string) {
@@ -46,8 +54,8 @@ async function issueOtp(sessionId: string, phone: string) {
   await sendSms(phone, `Ihr Pensora-Anmeldecode: ${code}. Gültig ${OTP_MINUTES} Minuten. Geben Sie diesen Code niemals weiter.`);
 }
 
-/** Step 1: identifier + password → SMS code. */
-export async function startLogin(identifier: string, password: string): Promise<LoginResult> {
+/** Step 1: identifier + password → SMS code (or, for roles without 2FA, a full session right away). */
+export async function startLogin(identifier: string, password: string): Promise<StartLoginResult> {
   const ip = (await clientIp()) ?? "unknown";
   if (!(await hit(`login-ip:${ip}`, 30, 900))) return { ok: false, error: "Zu viele Anmeldeversuche. Bitte in 15 Minuten erneut versuchen." };
 
@@ -75,6 +83,19 @@ export async function startLogin(identifier: string, password: string): Promise<
 
   await db.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, user.id));
   const sessionId = await createPendingSession(user.id);
+  if (ROLES_WITHOUT_2FA.has(user.role)) {
+    await promoteSession(sessionId);
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+    await logActivity({
+      actor: null,
+      actorLabel: `${user.firstName} ${user.lastName}`,
+      action: "auth.login",
+      entityType: "user",
+      entityId: user.id,
+      summary: "Anmeldung ohne SMS-Verifizierung",
+    });
+    return { ok: true, twoFactor: false };
+  }
   try {
     await issueOtp(sessionId, user.phone);
   } catch (e) {
@@ -83,7 +104,7 @@ export async function startLogin(identifier: string, password: string): Promise<
     console.error("SMS send failed", e);
     return { ok: false, error: "Der SMS-Code konnte nicht versendet werden. Bitte erneut versuchen." };
   }
-  return { ok: true };
+  return { ok: true, twoFactor: true };
 }
 
 /** Step 2: SMS code → full session. */
