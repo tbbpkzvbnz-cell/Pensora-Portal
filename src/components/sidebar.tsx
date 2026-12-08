@@ -5,9 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import clsx from "clsx";
-import { Briefcase, ClipboardCheck, FileText, LayoutDashboard, Menu, Settings, UserCog, Users, X } from "lucide-react";
+import { Briefcase, ClipboardCheck, Clock, FileText, LayoutDashboard, Menu, Settings, UserCog, Users, X } from "lucide-react";
 
-const ICONS = { LayoutDashboard, Users, FileText, ClipboardCheck, Briefcase, UserCog, Settings } as const;
+const ICONS = { LayoutDashboard, Users, FileText, ClipboardCheck, Briefcase, Clock, UserCog, Settings } as const;
 
 export function Sidebar({ items, footer }: { items: { href: string; label: string; icon: string }[]; footer: React.ReactNode }) {
   const pathname = usePathname();

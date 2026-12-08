@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireActor } from "@/server/auth/session";
-import { LOCKED_GL_PERMISSIONS, PERMISSIONS, ROLE_LABELS, ROLE_SCOPE, ROLES, type Permission } from "@/server/authz";
+import { LOCKED_GL_PERMISSIONS, PENSORA_ONLY_PERMISSIONS, PERMISSIONS, ROLE_LABELS, ROLE_SCOPE, ROLES, type Permission } from "@/server/authz";
 import { getPermissionMatrix } from "@/server/services/settings";
 import { PageHeader, Table, Td, Th } from "@/components/ui";
 import { SettingsTabs } from "../nav";
@@ -39,6 +39,7 @@ export default async function RolesPage() {
               {ROLES.map((r) => {
                 const on = matrix[r][p];
                 const locked = r === "pensora_gl" && LOCKED_GL_PERMISSIONS.includes(p);
+                const pensoraOnly = PENSORA_ONLY_PERMISSIONS.includes(p) && !r.startsWith("pensora_");
                 return (
                   <Td key={r} className="text-center">
                     <form action={togglePermissionAction}>
@@ -46,8 +47,8 @@ export default async function RolesPage() {
                       <input type="hidden" name="permission" value={p} />
                       <input type="hidden" name="allowed" value={String(!on)} />
                       <button
-                        disabled={locked}
-                        title={locked ? "Kann nicht entzogen werden" : on ? "Entziehen" : "Erteilen"}
+                        disabled={locked || pensoraOnly}
+                        title={pensoraOnly ? "Nur für Pensora-Rollen" : locked ? "Kann nicht entzogen werden" : on ? "Entziehen" : "Erteilen"}
                         aria-label={`${PERMISSIONS[p]} für ${ROLE_LABELS[r]} ${on ? "entziehen" : "erteilen"}`}
                         className={`inline-flex h-6 w-10 items-center rounded-full p-0.5 transition ${on ? "bg-brand-600" : "bg-gray-200"} disabled:opacity-50`}
                       >
